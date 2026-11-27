@@ -455,7 +455,13 @@ function OneAtATime({
             {r.issue}. This line is left out; nothing else is affected.
           </p>
         ) : null}
-        {r.status === 'match' && (
+        {r.status === 'match' && r.override && r.installment && (
+          <p className="text-sm text-muted-foreground">
+            Period {r.installment.k} of {r.installment.total}: the plan posted {formatBaht(r.override.wasPrincipal + r.override.wasInterest)}, the card charged{' '}
+            {formatBaht(r.override.principal + r.override.interest)}. Confirming sets this period to the card's amount; the plan itself is unchanged.
+          </p>
+        )}
+        {r.status === 'match' && !r.override && (
           <p className="text-sm text-muted-foreground">
             You already entered this one by hand. Confirming links the two; nothing is added twice. It stays as {categoryText(r.categoryId)}.
           </p>

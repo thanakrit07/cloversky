@@ -128,6 +128,7 @@ export function StatementPdfSource({ accounts, cards, plans, hints, seen, onRead
       Details: r.needsPlan ? NEEDS_PLAN : '',
       Installment: r.installment ? `${r.installment.k}/${r.installment.total}` : '',
       Interest: r.periodInterest ? r.periodInterest.toFixed(2) : '',
+      Plan: r.overridesPlan ?? '',
       Owner: '',
       Statement: r.statement,
       Counterparty: r.counterparty ?? '',
