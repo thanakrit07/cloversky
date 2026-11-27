@@ -263,6 +263,12 @@ describe('making a plan from an installment line', () => {
     // Staging still hands the one plan left to a line, so a plan at the wrong amount is warned about.
     expect(plansFor([phone], [line('DEMO SOFA 003/006', 200)], true)).toEqual([phone])
   })
+  it('offers a period posted at another amount for correcting from the statement, instead of warning', () => {
+    const plan = { id: 'plan-1', instrument: 'CardX', total: 6, startDate: planStartFor('2026-09-04', 3), monthly: 210, final: null, interest: 20 }
+    const { rows, issues } = stageStatements([{ instrument: 'CardX', result: withInterest }], ctx({ plans: [plan] }))
+    expect(issues).toEqual([])
+    expect(rows).toEqual([expect.objectContaining({ overridesPlan: 'plan-1', amount: 200, periodInterest: 26.13, installment: { k: 3, total: 6 }, needsPlan: false })])
+  })
   it('names the plan after the shop, without the period marker either bank prints', () => {
     expect(withoutPeriodMarker('DEMO SOFA 002/006')).toBe('DEMO SOFA')
     expect(withoutPeriodMarker('02/06 DEMO SOFA')).toBe('DEMO SOFA')

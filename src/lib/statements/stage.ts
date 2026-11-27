@@ -30,6 +30,8 @@ export interface StagedRow {
   counterparty: string | null
   /** The file the line was read from, as shown to the household. */
   file: string
+  /** A period a plan already posted at another amount: the plan's id, so review can set that period to the card's. */
+  overridesPlan?: string
 }
 
 export interface StageIssue {
@@ -44,6 +46,8 @@ export interface StageIssue {
 }
 
 export interface PlanRef {
+  /** The plan's id; lets a period it posted at another amount be corrected from the statement (D15). */
+  id?: string
   instrument: string
   total: number
   startDate: string
@@ -289,7 +293,13 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
           const { k, total } = l.installment
           const charged = Math.round((l.amount + lineInterest) * 100) / 100
           const posts = postsFor(plan, k, total)
-          if (!l.isInterest && posts != null && Math.abs(posts - charged) >= 0.01) {
+          const differs = !l.isInterest && posts != null && Math.abs(posts - charged) >= 0.01
+          // D15 (amended): the statement is right about what a period cost — a plan whose
+          // interest falls with its balance never posts the same figure twice — so the
+          // period it posted is offered for correcting, never the plan.
+          if (differs && plan.id) {
+            rows.push({ ...base, kind: 'expense', category: 'Installments', from: instrument, to: '', needsPlan: false, installment: l.installment, overridesPlan: plan.id, ...(lineInterest ? { periodInterest: lineInterest } : {}) })
+          } else if (differs) {
             issues.push({
               code: 'plan_amount_differs',
               date: l.postedDate ?? l.date,

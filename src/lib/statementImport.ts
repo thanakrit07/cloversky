@@ -7,7 +7,8 @@ import { supabase } from './supabase'
 import { parseAmount, parseDate } from './import/values'
 import type { TransactionKind, Transaction } from './transactions'
 import type { Category } from './categories'
-import { computeShareRows } from './transactionShares'
+import { computeShareRows, rescaleTransactionShares } from './transactionShares'
+import { interestSourceKey, periodSourceKey } from './installmentMaterialiser'
 
 /**
  * The key a description is remembered and looked up by. The same rule as
@@ -50,6 +51,22 @@ export interface StatementRow {
   installment: { k: number; total: number } | null
   /** The card's interest line for that period, when the statement printed one. */
   periodInterest: number | null
+  /** For a 'match' on a period a plan posted at another amount: what its rows become. */
+  override: PeriodOverride | null
+}
+
+/**
+ * A plan's period set to what the statement says it cost (D15 amended,
+ * ADR-0024): the period row is `matchId`, its interest row `interestId`.
+ * A plan that posts no interest row of its own takes the interest inside
+ * the period, so the card's total is still what the ledger holds.
+ */
+export interface PeriodOverride {
+  interestId: string | null
+  principal: number
+  interest: number
+  wasPrincipal: number
+  wasInterest: number
 }
 
 export interface StatementContext {
@@ -118,9 +135,11 @@ export function buildStatementRows(rows: Record<string, string>[], ctx: Statemen
       to = t
     }
 
+    // A period a plan already posted: it keeps the plan's category, so only its amount is read here.
+    const planId = (raw['Plan'] ?? '').trim()
     let categoryId: string | null = null
     const categoryName = (raw['Category'] ?? '').trim()
-    if (kind !== 'transfer') {
+    if (kind !== 'transfer' && !planId) {
       const matches = liveCategories.filter((c) => c.kind === kind && c.name === categoryName)
       if (matches.length === 1) categoryId = matches[0].id
       else issues.push(matches.length ? `Category "${categoryName}" is ambiguous` : `Unknown ${kind} category "${categoryName}"`)
@@ -149,7 +168,24 @@ export function buildStatementRows(rows: Record<string, string>[], ctx: Statemen
 
     let status: RowStatus = 'new'
     let matchId: string | null = null
-    if (issues.length) status = 'error'
+    let override: PeriodOverride | null = null
+    const periodInterest = Number(raw['Interest']) || null
+    if (planId && installment && !issues.length) {
+      const periodRow = ctx.existing.find((t) => t.source_key === periodSourceKey(planId, installment.k))
+      const interestRow = ctx.existing.find((t) => t.source_key === interestSourceKey(planId, installment.k)) ?? null
+      if (!periodRow) issues.push('The plan has not posted this period yet')
+      else {
+        const interest = interestRow ? (periodInterest ?? 0) : 0
+        const principal = Math.round(((amount ?? 0) + (interestRow ? 0 : (periodInterest ?? 0))) * 100) / 100
+        override = { interestId: interestRow?.id ?? null, principal, interest, wasPrincipal: periodRow.amount, wasInterest: interestRow?.amount ?? 0 }
+        matchId = periodRow.id
+      }
+    }
+    if (issues.length) {
+      status = 'error'
+      override = null
+      matchId = null
+    } else if (override) status = override.principal === override.wasPrincipal && override.interest === override.wasInterest ? 'imported' : 'match'
     else if (existingKeys.has(sourceKey)) status = 'imported'
     else {
       const candidate = ctx.existing.find(
@@ -189,9 +225,21 @@ export function buildStatementRows(rows: Record<string, string>[], ctx: Statemen
       matchId,
       needsPlan,
       installment,
-      periodInterest: Number(raw['Interest']) || null,
+      periodInterest,
+      override,
     }
   })
+}
+
+// The period keeps its date, key, category and label (the plan's); the card is right about what
+// it cost and the day it posted, which decides its cycle (D25). Its Split keeps its proportions.
+async function applyPeriodOverride(householdId: string, id: string, amount: number, was: number, postedDate: string | null) {
+  const { error } = await supabase
+    .from('transactions')
+    .update({ amount, ...(postedDate ? { posted_date: postedDate } : {}) })
+    .eq('id', id)
+  if (error) throw error
+  await rescaleTransactionShares(householdId, id, was, amount)
 }
 
 /** Who bears a row: a member's id, or SHARED for an even split (D13). */
@@ -261,6 +309,11 @@ export async function applyStatementRows(
   }
   const matches = rows.filter((r) => r.matchId)
   for (const r of matches) {
+    if (r.override) {
+      await applyPeriodOverride(householdId, r.matchId!, r.override.principal, r.override.wasPrincipal, r.postedDate)
+      if (r.override.interestId) await applyPeriodOverride(householdId, r.override.interestId, r.override.interest, r.override.wasInterest, r.postedDate)
+      continue
+    }
     // Keeps the household's category, note and shares; the statement is right about money and dates.
     const { error } = await supabase
       .from('transactions')

@@ -53,7 +53,7 @@ const GROUPS: { key: Group; label: string; hint: string; icon: typeof Layers; se
   { key: 'notices', label: 'Before you apply', hint: 'Lines the reader couldn’t place, purchases that became installments, and names the app doesn’t know.', icon: FileWarning, section: 'Sort out' },
   { key: 'plan', label: 'Needs a plan', hint: 'Installment periods with no plan in the app. Make the plan and it posts each period itself; these lines are never imported.', icon: Layers, section: 'Sort out' },
   { key: 'who', label: 'Who is this?', hint: 'Transfers to a name the household hasn’t identified. Answer once and every future statement knows.', icon: CircleHelp, section: 'Sort out' },
-  { key: 'match', label: 'Already entered?', hint: 'You entered a row like this by hand. Tick to confirm it rather than adding it twice.', icon: CopyCheck, section: 'Sort out' },
+  { key: 'match', label: 'Already entered?', hint: 'You entered a row like this by hand, or a plan posted this period at another amount. Tick to confirm it rather than adding it twice.', icon: CopyCheck, section: 'Sort out' },
   { key: 'review', label: 'Check category', hint: 'The statement didn’t say a category. Set the right one, then tick.', icon: Tags, section: 'Sort out' },
   { key: 'error', label: "Can't import", hint: 'Lines the app can’t turn into a transaction. They stay out.', icon: AlertTriangle, section: 'Sort out' },
   { key: 'new', label: 'New', hint: 'Nothing to check. Tick what you want and apply.', icon: Sparkles, section: 'Ready' },
@@ -402,7 +402,13 @@ function OneLine({ r, props }: { r: StatementRow; props: Props }) {
         <p className="rounded-md bg-destructive/10 p-3 text-destructive">{r.issue}</p>
       ) : null}
       {r.status === 'imported' && <p className="text-muted-foreground">This line is already in your records.</p>}
-      {r.status === 'match' && (
+      {r.status === 'match' && r.override && r.installment && (
+        <p className="rounded-md bg-warning p-3 text-warning-foreground">
+          Period {r.installment.k} of {r.installment.total}: the plan posted {formatBaht(r.override.wasPrincipal + r.override.wasInterest)}, the card charged{' '}
+          {formatBaht(r.override.principal + r.override.interest)}. Tick it to set this period to the card's amount; the plan itself is unchanged.
+        </p>
+      )}
+      {r.status === 'match' && !r.override && (
         <p className="rounded-md bg-warning p-3 text-warning-foreground">
           You already entered a row like this by hand. Tick it to mark that row as confirmed by the statement, rather than adding it twice.
         </p>

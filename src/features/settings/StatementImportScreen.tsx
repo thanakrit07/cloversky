@@ -131,7 +131,8 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
   // Existing rows around the file's dates, for keys already imported and hand-entered matches.
   const range = useMemo(() => {
     const dates = (records ?? []).map((r) => r['Date']?.split('/').reverse().join('-')).filter(Boolean).sort()
-    return dates.length ? { start: addDays(dates[0], -3), end: addDays(dates[dates.length - 1], 3) } : { start: '', end: '' }
+    // Wide enough for a plan's period row too, which may sit up to PLAN_WINDOW_DAYS from its line.
+    return dates.length ? { start: addDays(dates[0], -21), end: addDays(dates[dates.length - 1], 21) } : { start: '', end: '' }
   }, [records])
   const { data: existing } = useTransactions(householdId, range)
 
@@ -140,7 +141,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
     () =>
       (installments ?? []).flatMap((i) => {
         const instrument = (cards ?? []).find((c) => c.id === i.card_id)?.name ?? (accounts ?? []).find((a) => a.id === i.account_id)?.name
-        return instrument ? [{ instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, name: i.name }] : []
+        return instrument ? [{ id: i.id, instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, name: i.name }] : []
       }),
     [installments, cards, accounts],
   )

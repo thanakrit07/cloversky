@@ -179,6 +179,18 @@ export async function syncTransactionShares(params: {
   if (insertError) throw insertError
 }
 
+// An amount corrected from outside the entry form — a statement setting a
+// plan's period to what the card charged (ADR-0024) — keeps the Split's
+// proportions. Settled shares block it, as in syncTransactionShares.
+export async function rescaleTransactionShares(householdId: string, transactionId: string, was: number, amount: number): Promise<void> {
+  if (was <= 0 || was === amount) return
+  const { data, error } = await supabase.from('transaction_shares').select('member_id, share_amount').eq('transaction_id', transactionId)
+  if (error) throw error
+  if (!data?.length) return
+  const split = data.map((s) => ({ member_id: s.member_id, ratio: Number(s.share_amount) / was }))
+  await syncTransactionShares({ householdId, transactionId, kind: 'expense', ownerId: null, frontingMemberId: null, amount, memberIds: [], custom: applyRatioSplit(split, amount) })
+}
+
 const SHARE_KEYS = ['transaction_shares', 'unsettled_shares', 'settlements', 'cleared_items'] as const
 
 // Exported for syncTransactionShares' own callers: that function is a plain

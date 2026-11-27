@@ -71,6 +71,28 @@ describe('buildStatementRows', () => {
   })
 })
 
+describe('a period a plan posted at another amount', () => {
+  const period = (o: Partial<StatementContext['existing'][number]> = {}) => ({ id: 'p3', date: '2026-09-04', amount: 210, source: 'installment' as const, source_key: 'installment:plan-1:3', from_account_id: null, from_card_id: 'card-ktc', ...o })
+  const interest = period({ id: 'p3i', amount: 20, source_key: 'installment:plan-1:3:interest' })
+  const line = row({ Amount: '200.00', Category: 'Installments', Installment: '3/6', Interest: '26.13', Plan: 'plan-1' })
+
+  it('is a match on the period row, carrying what its two rows become', () => {
+    const [r] = buildStatementRows([line], ctx([period(), interest]))
+    expect(r).toMatchObject({ status: 'match', matchId: 'p3', issue: null })
+    expect(r.override).toEqual({ interestId: 'p3i', principal: 200, interest: 26.13, wasPrincipal: 210, wasInterest: 20 })
+  })
+  it('folds the interest into the period when the plan posts none of its own', () => {
+    const [r] = buildStatementRows([line], ctx([period()]))
+    expect(r.override).toEqual({ interestId: null, principal: 226.13, interest: 0, wasPrincipal: 210, wasInterest: 0 })
+  })
+  it('is imported once the period already says what the card charged', () => {
+    expect(buildStatementRows([line], ctx([period({ amount: 200 }), { ...interest, amount: 26.13 }]))[0].status).toBe('imported')
+  })
+  it('cannot be applied before the plan has posted that period', () => {
+    expect(buildStatementRows([line], ctx())[0]).toMatchObject({ status: 'error', issue: expect.stringContaining('not posted') })
+  })
+})
+
 describe('the file a line came from', () => {
   it('is read from the File column and empty for a CSV without one', () => {
     expect(buildStatementRows([row({ File: 'demo.pdf' })], ctx())[0].file).toBe('demo.pdf')
