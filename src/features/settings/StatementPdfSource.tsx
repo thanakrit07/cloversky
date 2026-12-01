@@ -137,6 +137,12 @@ export function StatementPdfSource({ accounts, cards, plans, hints, seen, onRead
       Statement: r.statement,
       Counterparty: r.counterparty ?? '',
       File: r.file,
+      'Converted from': r.convertedFrom?.text ?? '',
+      'Converted date': r.convertedFrom ? dmy(r.convertedFrom.date) : '',
+      'Converted amount': r.convertedFrom ? r.convertedFrom.amount.toFixed(2) : '',
+      'Converted category': r.convertedFrom?.category ?? '',
+      'Converted credit': r.convertedFrom?.creditText ?? '',
+      'Converted credit date': r.convertedFrom ? dmy(r.convertedFrom.creditDate) : '',
     }))
     const warnings: StatementWarning[] = [
       ...issues.map((i) => ({ source: i.instrument, reason: i.reason, text: i.text })),

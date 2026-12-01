@@ -306,6 +306,7 @@ function Line({
   const details = [
     instrumentName(r),
     r.kind !== 'transfer' && category?.name,
+    r.convertedFrom && `from ${r.description}`,
     editable(r) && whoLabel(members, whoOf(r)),
   ].filter(Boolean)
   return (
@@ -334,7 +335,9 @@ function Line({
         )}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className={cn('truncate text-sm', !actionable(r) && 'text-muted-foreground')}>{r.description}</span>
+            <span className={cn('truncate text-sm', !actionable(r) && 'text-muted-foreground')}>
+              {r.convertedFrom ? r.convertedFrom.text : r.description}
+            </span>
             {chip && CHIP[group] && (
               <span className={cn('shrink-0 rounded px-1.5 py-px text-[10px] font-medium', CHIP[group])}>{GROUPS.find((g) => g.key === group)!.label}</span>
             )}
@@ -394,6 +397,23 @@ function OneLine({ r, props }: { r: StatementRow; props: Props }) {
           <p>
             Period {r.installment.k} of {r.installment.total} of an installment the app has no plan for. Make the plan and it posts every period itself.
           </p>
+          {r.convertedFrom && (
+            <div className="space-y-1 rounded border border-warning-foreground/20 bg-background/70 p-2 text-xs text-foreground">
+              <p className="font-medium">Linked to canceled purchase (verify before creating plan):</p>
+              <p className="break-all">
+                Purchase: {r.convertedFrom.text}
+                {r.convertedFrom.date ? ` · ${fullDateLabel(r.convertedFrom.date)}` : ''}
+                {r.convertedFrom.amount > 0 ? ` · ${formatBaht(r.convertedFrom.amount)}` : ''}
+                {r.convertedFrom.category ? ` · ${r.convertedFrom.category}` : ''}
+              </p>
+              {r.convertedFrom.creditText && (
+                <p className="break-all text-muted-foreground">
+                  Canceled by CR: {r.convertedFrom.creditText}
+                  {r.convertedFrom.creditDate ? ` · ${fullDateLabel(r.convertedFrom.creditDate)}` : ''}
+                </p>
+              )}
+            </div>
+          )}
           <Button size="sm" variant="outline" className="bg-background" onClick={() => onPlan(r)}>
             Create plan
           </Button>

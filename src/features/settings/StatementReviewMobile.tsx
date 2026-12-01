@@ -446,6 +446,23 @@ function OneAtATime({
             <p>
               Period {r.installment.k} of {r.installment.total} of an installment the app has no plan for. Make the plan and it posts every period itself.
             </p>
+            {r.convertedFrom && (
+              <div className="space-y-1 rounded border border-warning-foreground/20 bg-background/70 p-2 text-xs text-foreground">
+                <p className="font-medium">Linked to canceled purchase (verify before creating plan):</p>
+                <p className="break-all">
+                  Purchase: {r.convertedFrom.text}
+                  {r.convertedFrom.date ? ` · ${r.convertedFrom.date}` : ''}
+                  {r.convertedFrom.amount > 0 ? ` · ${formatBaht(r.convertedFrom.amount)}` : ''}
+                  {r.convertedFrom.category ? ` · ${r.convertedFrom.category}` : ''}
+                </p>
+                {r.convertedFrom.creditText && (
+                  <p className="break-all text-muted-foreground">
+                    Canceled by CR: {r.convertedFrom.creditText}
+                    {r.convertedFrom.creditDate ? ` · ${r.convertedFrom.creditDate}` : ''}
+                  </p>
+                )}
+              </div>
+            )}
             <Button variant="outline" className="w-full bg-background" onClick={() => onPlan(r)}>
               Create plan
             </Button>

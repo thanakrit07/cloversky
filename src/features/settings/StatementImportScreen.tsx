@@ -49,7 +49,7 @@ import { hasPlanNear, periodLineFor, removeSuperseded, useSupersededCandidates, 
 
 // Work in progress survives a reload but not the browser tab: sessionStorage,
 // never localStorage — this is the unmasked statement.
-const DRAFT_KEY = 'statement-import-draft'
+const DRAFT_KEY = 'statement-import-draft-v2'
 interface Draft {
   csvRows: Record<string, string>[]
   accepted: number[]
@@ -202,16 +202,31 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
   // Everything the statement line already says about the plan: card, periods (if printed), amount, start.
   const prefillFromLine = (r: StatementRow): EntryPrefill => {
     const who = whoOf(r)
+    const convertedCatId = r.convertedFrom?.category
+      ? (liveCategories.find((c) => c.kind === 'expense' && c.name === r.convertedFrom!.category)?.id ?? null)
+      : null
+    const statementName = withoutPeriodMarker(r.description)
     return {
-      name: withoutPeriodMarker(r.description),
+      name: r.convertedFrom ? r.convertedFrom.text : statementName,
       kind: 'expense',
-      categoryId: categoryOverride.get(r.line) ?? r.categoryId,
+      categoryId: categoryOverride.get(r.line) ?? convertedCatId ?? r.categoryId,
       amount: totalOf(r),
       ownerId: who === SHARED ? null : who,
       from: { accountId: r.fromAccountId, cardId: r.fromCardId },
       date: startOf(r),
       periods: r.installment?.total,
       periodInterest: r.periodInterest ?? undefined,
+      note: r.convertedFrom
+        ? [
+            `From ${statementName}`,
+            `Original: ${[r.convertedFrom.date, r.convertedFrom.amount > 0 ? formatBaht(r.convertedFrom.amount) : ''].filter(Boolean).join(' ')}`,
+            r.convertedFrom.creditText
+              ? `CR: ${r.convertedFrom.creditText}${r.convertedFrom.creditDate ? ` (${r.convertedFrom.creditDate})` : ''}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : undefined,
     }
   }
   // The purchase already in the ledger keeps its name, category and who bears it;
@@ -404,6 +419,30 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
             </label>
             <span className="text-[11px] text-muted-foreground">Optional: apply merchant_categories.json</span>
           </div>
+        </details>
+      )}
+      {rows.some((r) => r.convertedFrom) && (
+        <details open className="border-b border-amber-500/30 bg-amber-500/5 p-2 text-xs">
+          <summary className="cursor-pointer font-medium">
+            {rows.filter((r) => r.convertedFrom).length} purchase converted to installment (CR canceled automatically)
+          </summary>
+          <ul className="mt-1.5 space-y-1 text-muted-foreground">
+            {rows
+              .filter((r) => r.convertedFrom)
+              .map((r) => (
+                <li key={r.line} className="space-y-0.5">
+                  <div className="break-all text-foreground">
+                    <span className="font-medium">{r.convertedFrom!.text}</span> ({formatBaht(r.convertedFrom!.amount)}) →{' '}
+                    <span>{r.description}</span>
+                  </div>
+                  {r.convertedFrom!.creditText && (
+                    <div className="break-all text-[11px]">
+                      CR canceled: {r.convertedFrom!.creditText}
+                    </div>
+                  )}
+                </li>
+              ))}
+          </ul>
         </details>
       )}
       {warnings.length > 0 && (

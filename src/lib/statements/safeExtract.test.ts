@@ -237,6 +237,15 @@ describe('sanitizeDescription & auditSafeOutput (Zero-Leak hardening)', () => {
     expect(isUnextractedTransferText('โอนเงิน PromptPay 081-xxx-1234')).toBe(true)
     expect(isUnextractedTransferText('STARBUCKS COFFEE BANGKOK')).toBe(false)
   })
+
+  it('scrubs embedded decimal money amounts in descriptions (e.g. UOB IPP / FX amounts)', () => {
+    const out = sanitizeDescription('IPP CONVERSION EFR 01/06 1,000.00 USD 1.00', {
+      aliases: [],
+      extraRedactTerms: [],
+      instrumentNames: [],
+    })
+    expect(out).toBe('IPP CONVERSION EFR 01/06 [AMT] USD [AMT]')
+  })
 })
 
 describe('CSV round-trip', () => {

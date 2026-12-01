@@ -32,6 +32,8 @@ export interface StagedRow {
   file: string
   /** A period a plan already posted at another amount: the plan's id, so review can set that period to the card's. */
   overridesPlan?: string
+  /** Original purchase (and its canceling CR line) converted into this installment in the same batch. */
+  convertedFrom?: { text: string; date: string; amount: number; category: string; creditText: string; creditDate: string }
 }
 
 export interface StageIssue {
@@ -247,8 +249,11 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
   }
 
   // A conversion credit cancels the purchase it converted, wherever in the
-  // same card's files that purchase is.
+  // same card's files that purchase is. Keep the canceled purchase so its shop
+  // name and category can be carried onto the generic 01/N installment line
+  // (e.g. "IPP CONVERSION EFR 01/06") that replaced it.
   const dropped = new Set<StatementLine>()
+  const canceledConversions = new Map<string, { purchase: StatementLine; credit: StatementLine }[]>()
   const byInstrument = new Map<string, StatementLine[]>()
   for (const f of files) byInstrument.set(f.instrument, [...(byInstrument.get(f.instrument) ?? []), ...f.result.lines])
   for (const [instrument, lines] of byInstrument) {
@@ -257,8 +262,61 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
       const purchase = lines
         .filter((l) => l.direction === 'debit' && !dropped.has(l) && !l.installment && Math.abs(l.amount - credit.amount) < 0.005 && l.date <= credit.date)
         .sort((a, b) => (a.date < b.date ? 1 : -1))[0]
-      if (purchase) dropped.add(purchase)
-      else issues.push({ code: 'orphan_conversion', date: credit.date, instrument, reason: 'A credit that converts a purchase to an installment has no matching purchase in these files, so it was not imported', text: credit.text, amount: credit.amount })
+      if (purchase) {
+        dropped.add(purchase)
+        const list = canceledConversions.get(instrument) ?? []
+        list.push({ purchase, credit })
+        canceledConversions.set(instrument, list)
+      } else {
+        issues.push({ code: 'orphan_conversion', date: credit.date, instrument, reason: 'A credit that converts a purchase to an installment has no matching purchase in these files, so it was not imported', text: credit.text, amount: credit.amount })
+      }
+    }
+  }
+
+  // Pair each canceled conversion with its 01/N installment period line on the same card.
+  // Exact total match first, else a single unambiguous candidate within -2%..+25% (for interest)
+  // and within 45 days of the conversion credit (banks often post CR ADJ on request day and
+  // 01/N on statement closing day). Never guesses when ambiguous.
+  const convertedFromLine = new Map<
+    StatementLine,
+    { text: string; date: string; amount: number; category: string; creditText: string; creditDate: string }
+  >()
+  for (const [instrument, pairs] of canceledConversions) {
+    const firstPeriods = (byInstrument.get(instrument) ?? []).filter(
+      (l) => !dropped.has(l) && l.direction === 'debit' && !l.isInterest && l.installment?.k === 1,
+    )
+    const claimed = new Set<StatementLine>()
+    for (const { purchase, credit } of pairs) {
+      const withinWindow = firstPeriods.filter(
+        (l) => !claimed.has(l) && days(l.postedDate ?? l.date, credit.postedDate ?? credit.date) <= 45,
+      )
+      const exact = withinWindow.filter((l) => Math.abs(l.amount * l.installment!.total - purchase.amount) < 1)
+      let match: StatementLine | undefined
+      if (exact.length === 1) {
+        match = exact[0]
+      } else if (exact.length === 0) {
+        const approx = withinWindow.filter((l) => {
+          const total = l.amount * l.installment!.total
+          return total >= purchase.amount * 0.8 && total <= purchase.amount * 1.35
+        })
+        if (approx.length === 1) {
+          match = approx[0]
+        } else if (approx.length === 0) {
+          const generic = withinWindow.filter((l) => /IPP CONVERSION|FLEXI|PAYLATER/i.test(l.text))
+          if (generic.length === 1) match = generic[0]
+        }
+      }
+      if (match) {
+        claimed.add(match)
+        convertedFromLine.set(match, {
+          text: purchase.text,
+          date: purchase.date,
+          amount: purchase.amount,
+          category: guessCategory(purchase.text, ctx.hints),
+          creditText: credit.text,
+          creditDate: credit.postedDate ?? credit.date,
+        })
+      }
     }
   }
 
@@ -345,7 +403,18 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
           }
           continue
         }
-        rows.push({ ...base, kind: 'expense', category: l.isInterest ? 'Card interest' : 'Installments', from: instrument, to: '', needsPlan: true, installment: l.installment, ...(lineInterest ? { periodInterest: lineInterest } : {}) })
+        const convertedFrom = convertedFromLine.get(l)
+        rows.push({
+          ...base,
+          kind: 'expense',
+          category: l.isInterest ? 'Card interest' : (convertedFrom?.category ?? 'Installments'),
+          from: instrument,
+          to: '',
+          needsPlan: true,
+          installment: l.installment,
+          ...(lineInterest ? { periodInterest: lineInterest } : {}),
+          ...(convertedFrom ? { convertedFrom } : {}),
+        })
         continue
       }
       if (l.isInterest) {

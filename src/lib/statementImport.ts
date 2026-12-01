@@ -47,6 +47,8 @@ export interface StatementRow {
   periodInterest: number | null
   /** For a 'match' on a period a plan posted at another amount: what its rows become. */
   override: PeriodOverride | null
+  /** Original purchase (and its canceling CR line) converted into this installment in the same batch. */
+  convertedFrom: { text: string; date: string; amount: number; category: string; creditText: string; creditDate: string } | null
 }
 
 /**
@@ -221,6 +223,16 @@ export function buildStatementRows(rows: Record<string, string>[], ctx: Statemen
       installment,
       periodInterest,
       override,
+      convertedFrom: (raw['Converted from'] ?? '').trim()
+        ? {
+            text: (raw['Converted from'] ?? '').trim(),
+            date: parseDate(raw['Converted date'] ?? '', 'dmy') ?? '',
+            amount: parseAmount(raw['Converted amount'] ?? '') ?? 0,
+            category: (raw['Converted category'] ?? '').trim(),
+            creditText: (raw['Converted credit'] ?? '').trim(),
+            creditDate: parseDate(raw['Converted credit date'] ?? '', 'dmy') ?? '',
+          }
+        : null,
     }
   })
 }

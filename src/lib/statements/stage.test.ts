@@ -342,4 +342,28 @@ describe('making a plan from an installment line', () => {
       needsPlan: false,
     })
   })
+  it('carries the canceled purchase name and category onto a generic 01/N installment line', () => {
+    const uob = parseUob(
+      [
+        '05 OCT 05 OCT DEMO FITNESS CLUB BANGKOK 6,000.00',
+        '12 NOV 12 NOV CR ADJ - FP:DEMO FITNESS CLUB- 6,000.00 CR',
+        '12 NOV 12 NOV IPP CONVERSION EFR 01/06 1,000.00 1,000.00',
+      ],
+      '2026-11-20',
+    )!
+    const { rows, issues } = stageStatements([{ instrument: 'UOB Premier', result: uob }], ctx())
+    expect(issues).toEqual([])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      needsPlan: true,
+      category: 'Fitness',
+      installment: { k: 1, total: 6 },
+      convertedFrom: {
+        text: 'DEMO FITNESS CLUB BANGKOK',
+        date: '2026-10-05',
+        amount: 6000,
+        category: 'Fitness',
+      },
+    })
+  })
 })

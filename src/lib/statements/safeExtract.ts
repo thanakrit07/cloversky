@@ -422,6 +422,7 @@ const LONG_DIGITS_RE =
   /(?<!\d)(?!\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d))(?!\d{4}[-/]\d{1,2}[-/]\d{1,2}(?!\d))\d(?:[\s-]?\d){7,}(?!\d)/g
 
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
+const DECIMAL_AMOUNT_RE = /\b\d+(?:,\d{3})*\.\d{2}\b/g
 
 // Negative lookbehind (?<![ก-๙]) prevents matching Thai words containing นาย/นาง inside them
 // (e.g. ร้านนายอินทร์) while still catching นาย/นาง/คุณ/ดร./นพ./พญ. at word start.
@@ -518,6 +519,7 @@ export function createSanitizer(cfg: SanitizeConfig): (text: string) => string {
     out = out.replace(EMAIL_RE, '[EMAIL]')
     out = out.replace(MASKED_ACCT_RE, '[REF]')
     out = out.replace(LONG_DIGITS_RE, '[REF]')
+    out = out.replace(DECIMAL_AMOUNT_RE, '[AMT]')
     out = out.replace(HONORIFIC_NAME_RE, '[PERSON]')
     return out.replace(/\s+/g, ' ').trim()
   }

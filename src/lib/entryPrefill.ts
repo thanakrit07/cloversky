@@ -17,4 +17,6 @@ export interface EntryPrefill {
   periods?: number
   /** The card's interest line for one period, when a statement printed it. */
   periodInterest?: number
+  /** Optional note carried from a linked/converted statement line. */
+  note?: string
 }

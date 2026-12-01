@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { addDays } from './finance/billingCycle'
 import { parsePeriodSourceKey, periodSourceKey } from './installmentMaterialiser'
 import { supabase } from './supabase'
 import type { LabelledPlan } from './installmentLabel'
@@ -30,6 +31,8 @@ export interface Installment {
   // A Custom split (0026), ratios summing to 1; null keeps the plan on the
   // owner_id heuristic (D13's other three cases) unchanged.
   split: RatioSplit[] | null
+  /** Original purchase transaction this plan was converted from (0037), kept even after that purchase is soft-deleted. */
+  source_transaction_id: string | null
 }
 
 export interface InstallmentPayment {
@@ -41,7 +44,66 @@ export interface InstallmentPayment {
 }
 
 const INSTALLMENT_COLUMNS =
-  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, is_cash_advance, owner_id, note, status, split, period_interest'
+  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, is_cash_advance, owner_id, note, status, split, period_interest, source_transaction_id'
+
+export interface LinkedPurchase {
+  id: string
+  date: string
+  amount: number
+  description: string
+  note: string | null
+  deleted_at: string | null
+}
+
+/** Reads the original purchase from the base table so it stays visible even after being soft-deleted. */
+export function useSourceTransaction(householdId: string, transactionId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['source_transaction', householdId, transactionId],
+    enabled: Boolean(householdId && transactionId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('id, date, amount, description, note, deleted_at')
+        .eq('household_id', householdId)
+        .eq('id', transactionId!)
+        .maybeSingle()
+      if (error) throw error
+      return data as LinkedPurchase | null
+    },
+  })
+}
+
+/** Recent non-installment expenses on the same card/account around `startDate` that can be linked as the plan's original purchase. */
+export function useLinkablePurchases(
+  householdId: string,
+  instrument: { accountId: string | null; cardId: string | null },
+  startDate: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['linkable_purchases', householdId, instrument.accountId, instrument.cardId, startDate],
+    enabled: Boolean(enabled && householdId && startDate && (instrument.accountId || instrument.cardId)),
+    queryFn: async () => {
+      const from = addDays(startDate, -90)
+      const to = addDays(startDate, 14)
+      let q = supabase
+        .from('v_transactions')
+        .select('id, date, amount, description, note, deleted_at')
+        .eq('household_id', householdId)
+        .eq('kind', 'expense')
+        .neq('source', 'installment')
+        .gte('date', from)
+        .lte('date', to)
+        .order('date', { ascending: false })
+        .limit(40)
+      if (instrument.cardId) q = q.eq('from_card_id', instrument.cardId)
+      else if (instrument.accountId) q = q.eq('from_account_id', instrument.accountId)
+      const { data, error } = await q
+      if (error) throw error
+      return (data ?? []) as LinkedPurchase[]
+    },
+  })
+}
 
 export function useInstallments(householdId: string) {
   return useQuery({
