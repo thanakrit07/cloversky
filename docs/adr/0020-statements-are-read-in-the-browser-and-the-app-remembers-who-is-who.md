@@ -24,12 +24,12 @@ only write is Apply, to the household's own database, as before. pdf.js loads
 only when this screen opens and stays out of the PWA precache.
 
 **One parser per statement layout, deterministic, and loud.** CardX/SpeedyCash,
-KTC, UOB cards and KBank each get a parser over *lines of text*, so it can be
+KTC, other supported cards and KBank each get a parser over *lines of text*, so it can be
 tested with invented lines and never needs a real PDF in the repository. A line
 no parser rule accounts for becomes an error row in the review screen. Nothing
 is skipped silently; the old pipeline's worst failures were all quiet ones. A
 PDF that matches no known layout says "not supported yet" rather than guessing.
-More accounts (Kept, UOB TMRW, UOB Cash Plus, XpressCash) arrive as their
+More accounts (Kept, XpressCash and others) arrive as their
 layouts are seen.
 
 **The statement's text lives in `description`, not `note`.** ADR-0019 wrote it

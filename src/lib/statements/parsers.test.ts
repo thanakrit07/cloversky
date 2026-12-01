@@ -76,7 +76,7 @@ describe('parseUob', () => {
     const r = parseUob(['02 XYZ 30 DEC DEMO 1.00'], ASOF)
     expect(r).toBeNull()
   })
-  it('recognises UOB installment lines with a printed plan amount after the kk/nn marker', () => {
+  it('recognises installment lines with a printed plan amount after the kk/nn marker', () => {
     const r = parseUob(['12 NOV 12 NOV DEMO SHOP 04/10 3,956.00 3,956.00'], ASOF)!
     expect(r.lines[0].installment).toEqual({ k: 4, total: 10 })
     expect(r.lines[0].amount).toBe(3956)

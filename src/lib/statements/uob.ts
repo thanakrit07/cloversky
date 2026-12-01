@@ -1,4 +1,4 @@
-// UOB card: posting "dd MON" · purchase "dd MON" · description · amount, a
+// Card layout: posting "dd MON" · purchase "dd MON" · description · amount, a
 // credit marked "CR" after it. No year anywhere on the line.
 import { inferYear, isoDate, money, periodOf } from './dates'
 import type { Parser, StatementLine, Unreadable } from './types'
@@ -6,7 +6,7 @@ import type { Parser, StatementLine, Unreadable } from './types'
 const MONTHS: Record<string, number> = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 }
 const STARTS_LIKE_LINE = /^\d{2} [A-Z]{3} \d{2} [A-Z]{3} /
 const LINE = /^(\d{2}) ([A-Z]{3}) (\d{2}) ([A-Z]{3}) (.+?) ([\d,]+\.\d{2})( CR)?$/
-// "01/06" (optionally followed by UOB's printed plan amount) on a plan's lines;
+// "01/06" (optionally followed by the printed plan amount) on a plan's lines;
 // k ≤ total keeps a shop name ending in a date out.
 const MARKER = /(?:^| )(\d{2,3})\/(\d{2,3})(?: [\d,]+\.\d{2})?$/
 

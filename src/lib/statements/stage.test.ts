@@ -244,7 +244,7 @@ describe('making a plan from an installment line', () => {
       ['02/06 DEMO PHONE SHOP', 40],
     ])
   })
-  it('reads UOB\'s INT line as interest and pairs it with the PRIN line of the same name', () => {
+  it('reads an INT line as interest and pairs it with the PRIN line of the same name', () => {
     const uob = parseUob(
       [
         '04 SEP 04 SEP DEMO SOFA PRIN 03/06 200.00',

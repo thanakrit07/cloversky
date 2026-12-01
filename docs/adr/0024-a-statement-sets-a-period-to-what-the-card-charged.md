@@ -15,7 +15,7 @@ only thing that changes one is a confirmed statement line.
 
 ## Why
 
-A UOB plan charges interest on the falling balance: principal and interest
+Some cards' plan charges interest on the falling balance: principal and interest
 differ every month. The plan model (§6.4) is flat — one `monthly_amount`, one
 `period_interest` — so the plan disagreed with the card every month, and the
 old advice, "delete the plan and make it again at the card's amounts", could

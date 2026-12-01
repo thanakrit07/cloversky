@@ -22,7 +22,7 @@ The project originates from a Google Sheet the user has maintained for a long ti
 
 These observations from the source sheet motivate the feature set:
 
-* Multiple credit cards / installment accounts (KTC, CardX, CardX SpeedyCash, UOB Premier, UOB Cash Plus, Spaylater) with a combined limit of roughly ฿680,000.
+* Multiple credit cards / installment accounts (KTC, CardX, CardX SpeedyCash, Spaylater) with a combined limit of roughly ฿680,000.
 * In several months (Feb, Apr, May, Jun 2026) credit-card outflow is higher than or close to total income, because many installment plans run concurrently.
 * Three cash-advance balances carry interest as high as 9.99%, far more expensive than the regular installment plans (0–0.74%). These should be paid down first.
 * "Money left to spend" drops very low in some months (~฿3,600), showing tight liquidity.

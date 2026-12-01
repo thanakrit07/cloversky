@@ -134,7 +134,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   })
   const rateInterest = Math.round(previewTotal * (Number(monthlyRate) || 0)) / 100
   // Only post a separate interest line when `separateInterest` is enabled — bundled-interest plans
-  // (like UOB EFR) can still record `annual_interest_rate` for Debt ranking without double-posting interest.
+  // (like EFR plans) can still record `annual_interest_rate` for Debt ranking without double-posting interest.
   const periodInterest = !separateInterest
     ? 0
     : interestTyped === null

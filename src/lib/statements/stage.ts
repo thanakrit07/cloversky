@@ -185,7 +185,7 @@ export function plansFor(plans: PlanRef[], lines: PlanLine[], loose: boolean): (
 /** The start date a plan needs for its period k to fall on `when`: k−1 months earlier. */
 export const planStartFor = (when: string, k: number) => periodDate(when, 2 - k)
 
-/** The shop's name without the "002/006" or "02/06" a card prints for the period, or UOB's "PRIN" before it / printed amount after it. */
+/** The shop's name without the "002/006" or "02/06" a card prints for the period, or the "PRIN" some cards put before it / printed amount after it. */
 export const withoutPeriodMarker = (text: string) =>
   text
     .replace(/^\d{2,3}\/\d{2,3}\s+|\s+\d{2,3}\/\d{2,3}(?:\s+[\d,]+\.\d{2})?$/g, '')
@@ -325,7 +325,7 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
   // rides along with its period: a plan is made with it and checked against
   // it. Its period is the one on the same card, period and posting day —
   // and, since a card posts every plan's period on the same day, with the
-  // same shop name (KTC cuts it short, UOB swaps PRIN for INT); CardX prints
+  // same shop name (KTC cuts it short, others swap PRIN for INT); CardX prints
   // no name ("IPP Interest"), only the period line just above it.
   const interestOf = new Map<StatementLine, number>()
   const pairedInterest = new Set<StatementLine>()
