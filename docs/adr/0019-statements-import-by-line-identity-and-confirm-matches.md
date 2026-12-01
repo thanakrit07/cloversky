@@ -58,7 +58,7 @@ them; the entry form doesn't ask, because nobody knows it at the time.
 
 ## Consequences
 
-The 1,171 rows the script imported carry no key and used posting dates, so
+The rows the script imported carry no key and used posting dates, so
 they can't be matched. They are soft-deleted once and every statement is
 re-imported through the screen; each account is then reconciled (ADR-0013).
 Periods with no statement in hand stay empty until one is found.

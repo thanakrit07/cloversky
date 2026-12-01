@@ -21,7 +21,7 @@ that row keeps its id and everything pointing at it. A Transaction with no
 
 **More categories, or a third level.** The obvious reading of "I can't track this
 properly" is that the category list is too thin. It is not the constraint. The
-household's tree already holds 19 mains and 47 subs, and ฿1,800 that is genuinely
+category tree is already long, and ฿1,800 that is genuinely
 three things still has to name one of them however long the list gets or however
 deep it nests. A third level also costs what D9 and D17 spent two revisions
 protecting — the entry form's tap budget — and breaks the single roll-up

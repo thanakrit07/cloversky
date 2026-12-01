@@ -18,14 +18,14 @@ The project originates from a Google Sheet the user has maintained for a long ti
 * Two people, on separate devices. Mobile is the primary surface; web/desktop is secondary.
 * No appetite for a complex login system. The current prototype uses shared storage with no auth at all (anyone with the link sees everything), which is **not acceptable for production** — real auth must be designed in (see §7).
 
-## 3. Pain points observed in the real sheet data
+## 3. Pain points the app answers
 
-These observations from the source sheet motivate the feature set:
+These motivate the feature set:
 
-* Multiple credit cards / installment accounts (KTC, CardX, CardX SpeedyCash, Spaylater) with a combined limit of roughly ฿680,000.
-* In several months (Feb, Apr, May, Jun 2026) credit-card outflow is higher than or close to total income, because many installment plans run concurrently.
-* Three cash-advance balances carry interest as high as 9.99%, far more expensive than the regular installment plans (0–0.74%). These should be paid down first.
-* "Money left to spend" drops very low in some months (~฿3,600), showing tight liquidity.
+* Several credit cards and installment accounts run side by side, each with its own cycle.
+* Many installment plans run concurrently, so what each month's card bills will take is hard to foresee.
+* High-interest cash-advance balances sit beside low or zero-interest plans; the expensive ones should be paid down first.
+* Cash left to spend has to be visible ahead of each due date.
 * The sheet does not separate the two people's income and expenses, so the income figures do not reflect reality.
 
 ## 4. Features (from the current prototype — used as the baseline)
@@ -77,7 +77,7 @@ The source sheet has 8 tabs: `Dashboard`, `Transactions`, `Installment`, `Credit
 Key fields used:
 
 * **Transactions**: transaction date, entry date, kind (income/expense), category, description, income amount, expense amount, running balance, account, note.
-* **Installment**: name, category, start date, total periods, amount per period, periods paid, outstanding balance, paying account, status, note (holds the interest rate, e.g. "installment 0.74%", "installment 9.99%").
+* **Installment**: name, category, start date, total periods, amount per period, periods paid, outstanding balance, paying account, status, note (holds the interest rate, e.g. "installment 1%").
 * **Credit Card**: card name, credit limit, statement day, due day, annual interest rate, current-cycle spend, amount paid, amount outstanding, remaining credit, status.
 * **Per-account monthly summary**: two summary tables — (1) income/expense per account per month, and (2) per credit card per billing cycle. The second is the single most valuable output of the sheet ("what is due on each card in each billing cycle") and must remain a first-class feature of the new app (matching §4.5).
 
@@ -90,7 +90,7 @@ Income categories: salary, side income, bonus, other.
 Built as a React artifact for in-chat testing:
 
 * The data model is a single JSON blob (`people`, `transactions`, `installments`, `cards`, `accounts`, `budgets`) in Claude Artifact persistent storage (`window.storage`, shared mode).
-* Real data has been imported from the Google Sheet as the seed set (600+ transactions, 25 installment plans, 6 cards).
+* Real data has been imported from the Google Sheet as the seed set.
 * Key limitations: no real authentication (anyone with the link sees everything), no offline use (requires the Claude link), no app icon / PWA.
 
 ## 7. Decisions to make when rebuilding in Claude Code
