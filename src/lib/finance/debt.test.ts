@@ -53,3 +53,49 @@ describe('debt', () => {
     expect(payoffByMonth([], [], '2026-10-10')).toEqual([])
   })
 })
+
+describe('estimateInstallmentInterest', () => {
+  it('classifies 0%, low, medium, and high EIR from original principal vs total paid', async () => {
+    const { estimateInstallmentInterest } = await import('./debt')
+    expect(estimateInstallmentInterest(6000, 6000, 6)).toEqual({
+      totalInterest: 0,
+      flatMonthlyPct: 0,
+      eirAnnualPct: 0,
+      level: 'zero',
+    })
+    // 0.35%/mo flat over 6 months -> ~7.1% EIR (low)
+    const low = estimateInstallmentInterest(10000, 10210, 6)!
+    expect(low.flatMonthlyPct).toBeCloseTo(0.35, 2)
+    expect(low.level).toBe('low')
+
+    // 0.74%/mo flat over 6 months -> ~15.0% EIR (medium)
+    const med = estimateInstallmentInterest(10000, 10444, 6)!
+    expect(med.flatMonthlyPct).toBeCloseTo(0.74, 2)
+    expect(med.eirAnnualPct).toBeGreaterThan(14)
+    expect(med.eirAnnualPct).toBeLessThan(16)
+    expect(med.level).toBe('medium')
+
+    // 1.1%/mo flat over 10 months -> ~23% EIR (high)
+    const high = estimateInstallmentInterest(10000, 11100, 10)!
+    expect(high.level).toBe('high')
+  })
+})
+
+describe('splitBundledInterest', () => {
+  it('takes the cash price as principal and the rest of each charge as interest', async () => {
+    const { splitBundledInterest } = await import('./debt')
+    expect(splitBundledInterest(6000, 1021, 6)).toEqual({ monthly: 1000, final: 1000, interest: 21 })
+  })
+
+  it('adds principal back to the cash price when it does not divide evenly', async () => {
+    const { splitBundledInterest } = await import('./debt')
+    expect(splitBundledInterest(10000, 1740, 6)).toEqual({ monthly: 1666.66, final: 1666.7, interest: 73.34 })
+  })
+
+  it('leaves a 0% plan and the bank rounding alone', async () => {
+    const { splitBundledInterest } = await import('./debt')
+    expect(splitBundledInterest(6000, 1000, 6)).toBeNull()
+    expect(splitBundledInterest(10000, 1666.67, 6)).toBeNull()
+    expect(splitBundledInterest(6000, 900, 6)).toBeNull()
+  })
+})

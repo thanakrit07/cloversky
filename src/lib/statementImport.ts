@@ -171,8 +171,11 @@ export function buildStatementRows(rows: Record<string, string>[], ctx: Statemen
       const interestRow = ctx.existing.find((t) => t.source_key === interestSourceKey(planId, installment.k)) ?? null
       if (!periodRow) issues.push('The plan has not posted this period yet')
       else {
-        const interest = interestRow ? (periodInterest ?? 0) : 0
-        const principal = Math.round(((amount ?? 0) + (interestRow ? 0 : (periodInterest ?? 0))) * 100) / 100
+        const charged = (amount ?? 0) + (periodInterest ?? 0)
+        // A line with no interest of its own is one bundled charge: the plan's interest row
+        // keeps its figure and the principal takes what is left.
+        const interest = !interestRow ? 0 : (periodInterest ?? (interestRow.amount < charged ? interestRow.amount : 0))
+        const principal = Math.round((charged - interest) * 100) / 100
         override = { interestId: interestRow?.id ?? null, principal, interest, wasPrincipal: periodRow.amount, wasInterest: interestRow?.amount ?? 0 }
         matchId = periodRow.id
       }

@@ -216,6 +216,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       date: startOf(r),
       periods: r.installment?.total,
       periodInterest: r.periodInterest ?? undefined,
+      originalPrincipal: r.convertedFrom && r.convertedFrom.amount > 0 ? r.convertedFrom.amount : undefined,
       note: r.convertedFrom
         ? [
             `From ${statementName}`,

@@ -76,6 +76,66 @@ export function avalanche(list: Debt[]): Debt[] {
   return [...list].sort((a, b) => b.rate - a.rate || a.outstanding - b.outstanding)
 }
 
+export interface EstimatedInterest {
+  totalInterest: number
+  /** Flat % per month as Thai cards advertise it: (totalPaid - principal) / (principal × periods) × 100. */
+  flatMonthlyPct: number
+  /** True annualised Effective Interest Rate (EIR, reducing balance) for comparing against card APR (16%) / loans (25%). */
+  eirAnnualPct: number
+  level: 'zero' | 'low' | 'medium' | 'high'
+}
+
+/**
+ * Computes total interest, flat monthly %, and true annualised EIR from the original
+ * cash price (`principal`) and the sum of all installment payments (`totalPaid`).
+ */
+export function estimateInstallmentInterest(
+  principal: number,
+  totalPaid: number,
+  periods: number,
+): EstimatedInterest | null {
+  if (!(principal > 0) || !(totalPaid > 0) || !(periods > 0)) return null
+  const diff = Math.round((totalPaid - principal) * 100) / 100
+  if (diff <= 0.01) {
+    return { totalInterest: 0, flatMonthlyPct: 0, eirAnnualPct: 0, level: 'zero' }
+  }
+  const flatMonthlyPct = Math.round((diff / (principal * periods)) * 10000) / 100
+  const monthly = totalPaid / periods
+  // Solve principal = sum_{k=1..periods} monthly / (1 + r)^k via binary search on monthly rate r.
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 45; i++) {
+    const mid = (lo + hi) / 2
+    const pv = mid === 0 ? totalPaid : monthly * ((1 - (1 + mid) ** -periods) / mid)
+    if (pv > principal) lo = mid
+    else hi = mid
+  }
+  const eirAnnualPct = Math.round(((lo + hi) / 2) * 12 * 10000) / 100
+  const level: EstimatedInterest['level'] =
+    eirAnnualPct <= 10 ? 'low' : eirAnnualPct <= 18 ? 'medium' : 'high'
+  return { totalInterest: diff, flatMonthlyPct, eirAnnualPct, level }
+}
+
+/**
+ * Splits a card's bundled period charge into principal and a flat interest line
+ * (0036), given the cash price it was converted from. Principal adds back to the
+ * cash price exactly (the last period absorbs the satang); interest is what the
+ * regular period charges on top. Null when there is nothing to split: under a
+ * baht of difference in total is the bank's rounding, not interest.
+ */
+export function splitBundledInterest(
+  principal: number,
+  monthlyCharge: number,
+  periods: number,
+): { monthly: number; final: number; interest: number } | null {
+  if (!(principal > 0) || !(periods > 0) || monthlyCharge * periods - principal < 1) return null
+  const cents = Math.round(principal * 100)
+  const monthly = Math.floor(cents / periods)
+  const interest = Math.round(monthlyCharge * 100) - monthly
+  if (interest <= 0) return null
+  return { monthly: monthly / 100, final: (cents - monthly * (periods - 1)) / 100, interest: interest / 100 }
+}
+
 export interface DebtMonth {
   month: string
   due: number

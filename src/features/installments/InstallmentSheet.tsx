@@ -23,6 +23,7 @@ import { useCards } from '@/lib/cards'
 import { categoryPath, useCategories, type Category } from '@/lib/categories'
 import type { EntryPrefill } from '@/lib/entryPrefill'
 import { formatBaht } from '@/lib/format'
+import { estimateInstallmentInterest, splitBundledInterest } from '@/lib/finance/debt'
 import { useHousehold } from '@/lib/HouseholdContext'
 import { toBuddhistYear } from '@/lib/month'
 import { useDeleteTransaction } from '@/lib/transactions'
@@ -118,6 +119,10 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   const [monthlyRate, setMonthlyRate] = useState(() => {
     if (installment) return String(Math.round((installment.annual_interest_rate / 12) * 10000) / 10000)
     if (prefill?.periodInterest && prefill.amount > 0) return String(Math.round((prefill.periodInterest / prefill.amount) * 1000000) / 10000)
+    if (prefill?.originalPrincipal && prefill.amount > prefill.originalPrincipal && prefill.periods) {
+      const est = estimateInstallmentInterest(prefill.originalPrincipal, prefill.amount, prefill.periods)
+      if (est && est.flatMonthlyPct > 0) return String(est.flatMonthlyPct)
+    }
     return '0'
   })
   const [separateInterest, setSeparateInterest] = useState(() =>
@@ -137,6 +142,9 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
       : interestTyped === ''
         ? 0
         : Number(interestTyped) || 0
+  // A converted purchase whose card bundles the interest into each period: the
+  // cash price says how much of the charge is principal.
+  const [splitInterest, setSplitInterest] = useState(() => Boolean(prefill?.originalPrincipal && !prefill.periodInterest))
   const [isCashAdvance, setIsCashAdvance] = useState(installment?.is_cash_advance ?? false)
   const [whoBears, setWhoBears] = useState<PlanWhoBearsValue>({
     ownerId: installment ? installment.owner_id : (prefill?.ownerId ?? self.id),
@@ -159,6 +167,18 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
 
   const { data: sourceTx } = useSourceTransaction(householdId, sourceTransactionId)
   const { data: linkCandidates } = useLinkablePurchases(householdId, instrument, startDate, pickingLink)
+  const originalPrincipal = prefill?.originalPrincipal ?? sourceTx?.amount ?? null
+  const totalWithInterest =
+    (installment ? initialAmount : previewTotal) +
+    (installment ? (installment.period_interest ?? 0) * installment.total_periods : periodInterest * periodsNum)
+  const interestEstimate =
+    originalPrincipal && periodsNum > 0
+      ? estimateInstallmentInterest(originalPrincipal, totalWithInterest, periodsNum)
+      : null
+  // Only where the amount still holds the interest: a separate interest line means it is principal already.
+  const splittable =
+    !installment && !separateInterest && originalPrincipal ? splitBundledInterest(originalPrincipal, previewMonthly, periodsNum) : null
+  const split = splitInterest ? splittable : null
 
   const categoryChanged = Boolean(installment && categoryId !== installment.category_id)
   const splitChanged = Boolean(
@@ -216,12 +236,14 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           category_id: categoryId,
           start_date: startDate,
           total_periods: periodsNum,
-          monthly_amount: previewMonthly,
-          final_amount: previewFinal !== previewMonthly ? previewFinal : null,
+          monthly_amount: split ? split.monthly : previewMonthly,
+          final_amount: split
+            ? split.final !== split.monthly ? split.final : null
+            : previewFinal !== previewMonthly ? previewFinal : null,
           card_id: instrument.cardId,
           account_id: instrument.accountId,
           annual_interest_rate: Math.round((Number(monthlyRate) || 0) * 12 * 10000) / 10000,
-          period_interest: separateInterest && periodInterest > 0 ? periodInterest : null,
+          period_interest: split ? split.interest : separateInterest && periodInterest > 0 ? periodInterest : null,
           is_cash_advance: isCashAdvance,
           owner_id: whoBears.ownerId,
           split: whoBears.split,
@@ -341,6 +363,52 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
         <p className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
           This plan replaces the expense you were editing: once it is saved, that expense is removed, because the plan posts every period itself.
         </p>
+      )}
+
+      {interestEstimate && originalPrincipal && (
+        <div
+          className={cn(
+            'rounded-lg border p-2.5 text-xs',
+            interestEstimate.level === 'high'
+              ? 'border-destructive/40 bg-destructive/5 text-destructive'
+              : interestEstimate.level === 'medium'
+                ? 'border-amber-500/40 bg-amber-500/5 text-foreground'
+                : 'border-emerald-500/30 bg-emerald-500/5 text-foreground',
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+            <span>
+              {interestEstimate.level === 'zero'
+                ? '0% interest (no extra cost)'
+                : interestEstimate.level === 'low'
+                  ? `Low interest (~${interestEstimate.eirAnnualPct}%/yr EIR)`
+                  : interestEstimate.level === 'medium'
+                    ? `Medium interest (~${interestEstimate.eirAnnualPct}%/yr EIR)`
+                    : `High interest (~${interestEstimate.eirAnnualPct}%/yr EIR)`}
+            </span>
+            {interestEstimate.totalInterest > 0 && (
+              <span className="font-mono">+{formatBaht(interestEstimate.totalInterest)}</span>
+            )}
+          </div>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Original {formatBaht(originalPrincipal)} → Total {formatBaht(totalWithInterest)}
+            {interestEstimate.flatMonthlyPct > 0 ? ` · ${interestEstimate.flatMonthlyPct}%/mo flat` : ''}
+          </p>
+          {splittable && (
+            <div className="mt-2 flex items-center justify-between gap-2 border-t pt-2 text-foreground">
+              <div>
+                <Label htmlFor="inst-split-interest" className="text-xs font-medium">
+                  Post principal and interest separately
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Each period: {formatBaht(splittable.monthly)} principal + {formatBaht(splittable.interest)} interest
+                  {splittable.final !== splittable.monthly ? ` (last principal ${formatBaht(splittable.final)})` : ''}
+                </p>
+              </div>
+              <Switch id="inst-split-interest" checked={splitInterest} onCheckedChange={setSplitInterest} />
+            </div>
+          )}
+        </div>
       )}
 
       <div className="space-y-1.5">
@@ -463,7 +531,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
             <Input id="inst-rate" type="number" inputMode="decimal" value={monthlyRate} onChange={(e) => setMonthlyRate(e.target.value)} onFocus={panel.close} />
           </div>
 
-          {!installment && (
+          {!installment && !split && (
             <div className="space-y-2 rounded-lg border bg-muted/20 p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>

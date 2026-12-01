@@ -19,4 +19,6 @@ export interface EntryPrefill {
   periodInterest?: number
   /** Optional note carried from a linked/converted statement line. */
   note?: string
+  /** Original purchase cash price before installment conversion (used to estimate bundled interest / EIR). */
+  originalPrincipal?: number
 }

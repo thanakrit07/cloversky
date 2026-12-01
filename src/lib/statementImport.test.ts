@@ -85,6 +85,10 @@ describe('a period a plan posted at another amount', () => {
     const [r] = buildStatementRows([line], ctx([period()]))
     expect(r.override).toEqual({ interestId: null, principal: 226.13, interest: 0, wasPrincipal: 210, wasInterest: 0 })
   })
+  it('keeps the interest row when the line bundles it into one charge', () => {
+    const [r] = buildStatementRows([{ ...line, Interest: '' }], ctx([period(), interest]))
+    expect(r.override).toEqual({ interestId: 'p3i', principal: 180, interest: 20, wasPrincipal: 210, wasInterest: 20 })
+  })
   it('is imported once the period already says what the card charged', () => {
     expect(buildStatementRows([line], ctx([period({ amount: 200 }), { ...interest, amount: 26.13 }]))[0].status).toBe('imported')
   })
