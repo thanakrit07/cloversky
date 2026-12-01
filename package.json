@@ -14,6 +14,8 @@
     "statements:mask": "python3 scripts/pdf_statement_mask.py mask statements/raw/statements/*.pdf",
     "statements:mask:force": "python3 scripts/pdf_statement_mask.py mask statements/raw/statements/*.pdf --force",
     "statements:shape": "tsx scripts/statement-shape.mjs",
+    "statements:extract-safe": "tsx scripts/extract-safe.ts",
+    "statements:import-local": "tsx --env-file=.env.local scripts/import-local.ts",
     "statements:unmask": "python3 scripts/pdf_statement_mask.py unmask statements/staging/staged.csv"
   },
   "dependencies": {

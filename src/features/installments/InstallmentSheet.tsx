@@ -130,8 +130,16 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
     ownerId: installment ? installment.owner_id : (prefill?.ownerId ?? self.id),
     split: installment?.split ?? null,
   })
+  const [includeCleared, setIncludeCleared] = useState(false)
   const [note, setNote] = useState(installment?.note ?? '')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  const categoryChanged = Boolean(installment && categoryId !== installment.category_id)
+  const splitChanged = Boolean(
+    installment &&
+      (whoBears.ownerId !== installment.owner_id ||
+        JSON.stringify(whoBears.split ?? null) !== JSON.stringify(installment.split ?? null)),
+  )
 
   const relevantCategories = (categories ?? []).filter((c) => !c.archived && !c.system && c.kind === 'expense')
   const selectedCategory: Category | null = categoryId ? (relevantCategories.find((c) => c.id === categoryId) ?? null) : null
@@ -176,9 +184,30 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
       status: installment?.status ?? 'active',
     }
     if (installment) {
-      // Saving also relabels the periods this plan already posted (D15/v4.3) —
-      // including ones that drifted out of sync before this existed.
-      await update.mutateAsync({ id: installment.id, input })
+      const frontingMemberId = instrument.cardId
+        ? (cards?.find((c) => c.id === instrument.cardId)?.owner_id ?? null)
+        : instrument.accountId
+          ? (accounts?.find((a) => a.id === instrument.accountId)?.owner_id ?? null)
+          : null
+      const res = await update.mutateAsync({
+        id: installment.id,
+        input,
+        propagate: {
+          categoryChanged,
+          splitChanged,
+          includeCleared,
+          frontingMemberId,
+          memberIds: members.map((m) => m.id),
+        },
+      })
+      const updatedCount = Math.max(res.categoryUpdated, res.splitUpdated)
+      if (updatedCount > 0) {
+        toast.success(
+          res.skippedCleared > 0
+            ? `Updated ${updatedCount} posted periods (${res.skippedCleared} already-settled kept as is)`
+            : `Updated ${updatedCount} posted periods`,
+        )
+      }
     } else {
       await create.mutateAsync(input)
       if (supersedes) {
@@ -358,6 +387,19 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
       <div className="space-y-1.5">
         <Label>Responsible</Label>
         <PlanWhoBears members={members} selfId={self.id} value={whoBears} onChange={setWhoBears} referenceAmount={previewMonthly} />
+        {splitChanged && (
+          <div className="flex items-center justify-between rounded-lg border bg-muted/30 p-3">
+            <div className="pr-3">
+              <Label htmlFor="inst-include-cleared" className="text-xs font-medium">
+                Also update already-settled periods
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                Open &amp; future periods update automatically. Turn this on only if you want to rewrite past settled debts too.
+              </p>
+            </div>
+            <Switch id="inst-include-cleared" checked={includeCleared} onCheckedChange={setIncludeCleared} />
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-between rounded-lg border p-3">

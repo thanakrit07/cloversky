@@ -15,9 +15,20 @@ import { useHousehold } from '@/lib/HouseholdContext'
 import type { EntryPrefill } from '@/lib/entryPrefill'
 import { useInstallments } from '@/lib/installments'
 import { InstallmentSheet } from '@/features/installments/InstallmentSheet'
-import { planStartFor, plansFor, withoutPeriodMarker, type PlanRef } from '@/lib/statements/stage'
+import { planByName, planStartFor, plansFor, withoutPeriodMarker, type PlanRef } from '@/lib/statements/stage'
 import { parseCsvText } from '@/lib/import/parseCsv'
-import { applyCounterparties, applyStatementRows, buildStatementRows, normalizeStatementText, SHARED, unknownNames, type StatementRow } from '@/lib/statementImport'
+import {
+  applyCategoryMapJson,
+  applyCounterparties,
+  applyStatementRows,
+  buildStatementRows,
+  linesMatchingDescription,
+  normalizeStatementText,
+  SHARED,
+  summarizeStatementFiles,
+  unknownNames,
+  type StatementRow,
+} from '@/lib/statementImport'
 import {
   hintMap,
   recordStatementFiles,
@@ -161,6 +172,11 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       false,
     )
     const covered = new Set(waiting.filter((_, i) => made[i]))
+    for (const r of all) {
+      if (!r.installment && r.kind === 'expense' && r.status !== 'imported' && !r.override) {
+        if (planByName(plans, nameOf(r), r.description, r.postedDate ?? r.date)) covered.add(r)
+      }
+    }
     return all.filter((r) => !covered.has(r))
   }, [records, accounts, cards, categories, existing, plans])
 
@@ -181,9 +197,9 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
   const instrumentName = (accountId: string | null, cardId: string | null) =>
     (accounts ?? []).find((a) => a.id === accountId)?.name ?? (cards ?? []).find((c) => c.id === cardId)?.name ?? '—'
 
-  const startOf = (r: StatementRow) => planStartFor(r.postedDate ?? r.date, r.installment!.k)
-  const totalOf = (r: StatementRow) => Math.round(r.amount * r.installment!.total * 100) / 100
-  // Everything the statement line already says about the plan: card, periods, amount, start.
+  const startOf = (r: StatementRow) => (r.installment ? planStartFor(r.postedDate ?? r.date, r.installment.k) : (r.postedDate ?? r.date))
+  const totalOf = (r: StatementRow) => (r.installment ? Math.round(r.amount * r.installment.total * 100) / 100 : r.amount)
+  // Everything the statement line already says about the plan: card, periods (if printed), amount, start.
   const prefillFromLine = (r: StatementRow): EntryPrefill => {
     const who = whoOf(r)
     return {
@@ -194,7 +210,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       ownerId: who === SHARED ? null : who,
       from: { accountId: r.fromAccountId, cardId: r.fromCardId },
       date: startOf(r),
-      periods: r.installment!.total,
+      periods: r.installment?.total,
       periodInterest: r.periodInterest ?? undefined,
     }
   }
@@ -282,10 +298,33 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       return next
     })
   }
-  function setCategory(lines: number[], categoryId: string) {
-    setCategoryOverride((prev) => new Map([...prev, ...lines.map((l) => [l, categoryId] as const)]))
-  }
   const editable = (r: StatementRow) => actionable(r) && r.kind !== 'transfer' && r.status !== 'match'
+  function setCategory(lines: number[], categoryId: string) {
+    const targetLines = lines.length === 1 ? linesMatchingDescription(rows!, lines[0], editable) : lines
+    setCategoryOverride((prev) => new Map([...prev, ...targetLines.map((l) => [l, categoryId] as const)]))
+    if (lines.length === 1 && targetLines.length > 1) {
+      toast.info(`Applied to ${targetLines.length} matching lines`)
+    }
+  }
+  async function loadCategoryMapFile(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text()) as Record<string, unknown>
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        toast.error('Category map must be a JSON object')
+        return
+      }
+      const updates = applyCategoryMapJson(rows!, parsed, categories ?? [], editable)
+      if (updates.length === 0) {
+        toast.info('No matching lines found in this category map')
+        return
+      }
+      setCategoryOverride((prev) => new Map([...prev, ...updates]))
+      toast.success(`Applied categories to ${updates.length} ${updates.length === 1 ? 'line' : 'lines'}`)
+    } catch (err) {
+      toast.error(`Couldn't read JSON: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  const fileTotals = summarizeStatementFiles(rows)
   const unknownName = (r: StatementRow) =>
     r.counterparty && actionable(r) && !rules.has(normalizeStatementText(r.counterparty)) ? r.counterparty : null
   const onPlan = (r: StatementRow) => setPlanFrom({ prefill: prefillFromLine(r) })
@@ -319,18 +358,52 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
   const notices = (
     <>
       {fileMeta.length > 0 && (
-        <details className="border-b p-2 text-xs">
+        <details open className="border-b p-2 text-xs">
           <summary className="cursor-pointer font-medium">Reviewing {fileMeta.length === 1 ? '1 file' : `${fileMeta.length} files`}</summary>
-          <ul className="mt-1 space-y-0.5 text-muted-foreground">
-            {fileMeta.map((f) => (
-              <li key={f.sha256} className="flex flex-wrap gap-x-2">
-                <span className="break-all text-foreground">{f.fileName}</span>
-                <span>
-                  {(accounts ?? []).find((a) => a.id === f.accountId)?.name ?? (cards ?? []).find((c) => c.id === f.cardId)?.name ?? ''} · {f.rowCount} lines read
-                </span>
-              </li>
-            ))}
+          <ul className="mt-1.5 space-y-1.5 text-muted-foreground">
+            {fileMeta.map((f) => {
+              const t = fileTotals.get(f.fileName)
+              const instName =
+                (accounts ?? []).find((a) => a.id === f.accountId)?.name ??
+                (cards ?? []).find((c) => c.id === f.cardId)?.name ??
+                ''
+              return (
+                <li key={f.sha256} className="space-y-0.5">
+                  <div className="flex flex-wrap gap-x-2">
+                    <span className="break-all font-medium text-foreground">{f.fileName}</span>
+                    <span>
+                      {instName} · {f.rowCount} lines read
+                    </span>
+                  </div>
+                  {t && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px]">
+                      <span>Expense {formatBaht(t.expense)}</span>
+                      {t.installment > 0 && <span>Installments {formatBaht(t.installment)}</span>}
+                      {t.income > 0 && <span>Refund/In {formatBaht(t.income)}</span>}
+                      {t.transfer > 0 && <span>Transfer {formatBaht(t.transfer)}</span>}
+                      <span className="font-medium text-foreground">Net charges {formatBaht(t.netCharges)}</span>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
           </ul>
+          <div className="mt-2 flex items-center gap-2 border-t pt-2">
+            <label className="inline-flex cursor-pointer items-center rounded border px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted">
+              Load category map (.json)
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0]
+                  if (file) await loadCategoryMapFile(file)
+                  e.target.value = ''
+                }}
+              />
+            </label>
+            <span className="text-[11px] text-muted-foreground">Optional: apply merchant_categories.json</span>
+          </div>
         </details>
       )}
       {warnings.length > 0 && (

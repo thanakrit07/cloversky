@@ -6,7 +6,10 @@
       "Read(~/Downloads/*Statement*)",
       "Read(~/Downloads/STM_*)",
       "Read(~/Downloads/cloversky-*.csv)",
-      "Read(./statements/raw/**)"
+      "Read(./statements/raw/**)",
+      "Read(./.env*)",
+      "Read(./.git/sensitive-terms)",
+      "mcp__supabase__execute_sql"
     ]
   },
   "hooks": {

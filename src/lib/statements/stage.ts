@@ -5,7 +5,7 @@
 // (ADR-0020) once the review screen can fill them in.
 import { periodDate } from '../finance/billingCycle'
 import { formatBaht } from '../format'
-import { normalizeStatementText } from '../statementImport'
+import { normalizeStatementText } from './normalize'
 import type { ParseResult, StatementLine } from './types'
 
 export interface StagedRow {
@@ -76,13 +76,13 @@ export interface StageInput {
 // ponytail: names of this household's accounts, matched on the words a card
 // statement prints beside a payment. Moves into counterparties.
 const PAYERS: { re: RegExp; account: string }[] = [
-  { re: /KBANK/i, account: 'กสิกร' },
+  { re: /KBANK/i, account: 'KBank' },
   { re: /TMRW|UOBT/i, account: 'UOB TMRW' },
   { re: /Easy App/i, account: 'SCB' },
 ]
 const PAYMENT = /^Payment|PAYMENT THANK YOU/i
 // A credit that undoes a purchase because it was turned into an installment.
-const CONVERSION = /IPP SETUP|TRANSFER TO FLEXI|PAYLATER|CR ADJUST/i
+const CONVERSION = /IPP SETUP|TRANSFER TO FLEXI|PAYLATER|CR ADJ(?:UST)?/i
 // ponytail: this household's card payments as a bank statement prints them.
 const BANK_CARD_PAYMENTS: { re: RegExp; to: string }[] = [
   { re: /CardX\/SCB WEALTH/, to: 'CardX' },
@@ -108,6 +108,7 @@ const KEYWORDS: [RegExp, string][] = [
   [/AGODA|AIRASIA|THAI AIRWAYS|NOK ?AIR|TRIP\.?COM|TRIPCOM|BOOKING/i, 'Travel'],
   [/UNIVERSI|มหาวิทยาลัย/i, 'Courses'],
   [/HOME PRODUCT|IKEA|HOMEPRO|INDEX LIVING/i, 'Home & furniture'],
+  [/\bCOM7\b|STUDIO7|XIAOMI|BANANA IT/i, 'Shopping'],
   [/SHOES|FASHION|UNIQLO|H&M|ZARA|JEANS/i, 'Clothing & shoes'],
   [/Cash Adv Fee/i, 'Cash advance fee'],
 ]
@@ -182,10 +183,11 @@ export function plansFor(plans: PlanRef[], lines: PlanLine[], loose: boolean): (
 /** The start date a plan needs for its period k to fall on `when`: k−1 months earlier. */
 export const planStartFor = (when: string, k: number) => periodDate(when, 2 - k)
 
-/** The shop's name without the "002/006" or "02/06" a card prints for the period, or UOB's "PRIN" before it. */
+/** The shop's name without the "002/006" or "02/06" a card prints for the period, or UOB's "PRIN" before it / printed amount after it. */
 export const withoutPeriodMarker = (text: string) =>
   text
-    .replace(/^\d{2,3}\/\d{2,3}\s+|\s+\d{2,3}\/\d{2,3}$/g, '')
+    .replace(/^\d{2,3}\/\d{2,3}\s+|\s+\d{2,3}\/\d{2,3}(?:\s+[\d,]+\.\d{2})?$/g, '')
+    .replace(/\s+[\d,]+\.\d{2}$/, '')
     .trim()
     .replace(/\s+PRIN$/i, '')
 
@@ -197,19 +199,51 @@ const shopName = (text: string) =>
     .trim()
     .toUpperCase()
 
+/**
+ * Matches an unmarked statement line (no `k/n` printed) against an existing plan
+ * on the same instrument by normalised plan name and period date window.
+ */
+export function planByName(
+  plans: PlanRef[],
+  instrument: string,
+  text: string,
+  when: string,
+): { plan: PlanRef; k: number } | null {
+  const target = shopName(text)
+  if (!target) return null
+  const matches: { plan: PlanRef; k: number }[] = []
+  for (const plan of plans) {
+    if (plan.instrument !== instrument || !plan.name) continue
+    if (shopName(plan.name) !== target) continue
+    for (let k = 1; k <= plan.total; k++) {
+      if (days(periodDate(plan.startDate, k), when) <= PLAN_WINDOW_DAYS) {
+        matches.push({ plan, k })
+        break
+      }
+    }
+  }
+  return matches.length === 1 ? matches[0] : null
+}
+
 export function stageStatements(files: StageInput[], ctx: StageContext): { rows: StagedRow[]; issues: StageIssue[] } {
   const rows: StagedRow[] = []
   const issues: StageIssue[] = []
 
   // The days a bank statement vouches for, per account: a card's "payment
-  // received" inside one is already recorded from the bank's side.
-  const bankWindows = new Map<string, [string, string]>()
+  // received" inside any of them is already recorded from the bank's side.
+  // Kept as a list of intervals (not a single overwritten range) so importing
+  // several months at once covers every month without bridging gaps.
+  const bankWindows = new Map<string, [string, string][]>()
   for (const f of files) {
-    if (isBank(f.result.layout) && f.result.periodStart && f.result.periodEnd) bankWindows.set(f.instrument, [f.result.periodStart, f.result.periodEnd])
+    if (isBank(f.result.layout) && f.result.periodStart && f.result.periodEnd) {
+      const list = bankWindows.get(f.instrument) ?? []
+      list.push([f.result.periodStart, f.result.periodEnd])
+      bankWindows.set(f.instrument, list)
+    }
   }
   const bankCovers = (account: string, date: string) => {
-    const w = bankWindows.get(account)
-    return w !== undefined && date >= w[0] && date <= w[1]
+    const windows = bankWindows.get(account)
+    return windows !== undefined && windows.some(([start, end]) => date >= start && date <= end)
   }
 
   // A conversion credit cancels the purchase it converted, wherever in the
@@ -325,6 +359,27 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
           rows.push({ ...base, kind: 'transfer', category: '', from: payer, to: instrument, needsPlan: false, installment: null })
         } else {
           rows.push({ ...base, kind: 'income', category: 'Refund', from: instrument, to: '', needsPlan: false, installment: null })
+        }
+        continue
+      }
+      // Unmarked installment line (no `k/n` printed): detect by existing plan name + period window.
+      const byName = planByName(ctx.plans, instrument, l.text, l.postedDate ?? l.date)
+      if (byName) {
+        const { plan, k } = byName
+        const charged = Math.round(l.amount * 100) / 100
+        const posts = postsFor(plan, k, plan.total)
+        const differs = posts != null && Math.abs(posts - charged) >= 0.01
+        if (differs && plan.id) {
+          rows.push({ ...base, kind: 'expense', category: 'Installments', from: instrument, to: '', needsPlan: false, installment: { k, total: plan.total }, overridesPlan: plan.id })
+        } else if (differs) {
+          issues.push({
+            code: 'plan_amount_differs',
+            date: l.postedDate ?? l.date,
+            instrument,
+            reason: `The card charged ${formatBaht(charged)} for period ${k} of ${plan.total}, but the plan posts ${formatBaht(posts)}. Delete the plan and make it again at the card's amounts so the two agree`,
+            text: l.text,
+            amount: charged,
+          })
         }
         continue
       }

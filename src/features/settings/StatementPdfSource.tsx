@@ -29,15 +29,14 @@ interface Props {
   onReady: (records: Record<string, string>[], warnings: StatementWarning[], files: NewStatementFile[], orphans: OrphanConversion[]) => void
 }
 
-// ponytail: which of this household's accounts a layout can be a statement of.
-// Moves into counterparties/settings; until then a layout with two candidates
-// asks which.
-const LAYOUT_INSTRUMENTS: Record<Layout, string[]> = {
-  cardx: ['CardX', 'SpeedyCash'],
-  ktc: ['KTC'],
-  uob: ['UOB Premier', 'UOB Cash Plus'],
-  kbank: ['กสิกร'],
-  kept: ['Kept กาย'],
+// Matches a statement layout against the household's own accounts/cards by kind
+// and name hint — never hardcoding personal account aliases in source code.
+const LAYOUT_RULES: Record<Layout, { kind: 'account' | 'card'; hint: RegExp }> = {
+  cardx: { kind: 'card', hint: /cardx|speedycash|scb/i },
+  ktc: { kind: 'card', hint: /ktc/i },
+  uob: { kind: 'card', hint: /uob/i },
+  kbank: { kind: 'account', hint: /kbank|กสิกร/i },
+  kept: { kind: 'account', hint: /kept/i },
 }
 
 interface FileState {
@@ -72,7 +71,12 @@ export function StatementPdfSource({ accounts, cards, plans, hints, seen, onRead
   const known = useRef<string[]>([])
   const nextId = useRef(1)
 
-  const existingNames = new Set([...accounts, ...cards].map((x) => x.name))
+  const candidatesFor = (layout: Layout): string[] => {
+    const rule = LAYOUT_RULES[layout]
+    const pool = (rule.kind === 'card' ? cards : accounts).map((x) => x.name)
+    const hinted = pool.filter((name) => rule.hint.test(name))
+    return hinted.length > 0 ? hinted : pool
+  }
   const coverage = [...accounts.map((a) => ({ name: a.name, id: a.id, key: 'account_id' as const })), ...cards.map((c) => ({ name: c.name, id: c.id, key: 'card_id' as const }))].flatMap((x) => {
     const c = coverageOf(seen.filter((f) => f[x.key] === x.id))
     return c ? [{ name: x.name, text: describeCoverage(c) }] : []
@@ -104,7 +108,7 @@ export function StatementPdfSource({ accounts, cards, plans, hints, seen, onRead
           patch(id, { status: 'unsupported', message: 'This statement layout is not supported yet.' })
           continue
         }
-        const candidates = LAYOUT_INSTRUMENTS[result.layout].filter((n) => existingNames.has(n))
+        const candidates = candidatesFor(result.layout)
         patch(id, { status: 'ready', result, candidates, instrument: candidates.length === 1 ? candidates[0] : undefined })
       } catch (e) {
         if (e instanceof PasswordCancelled) patch(id, { status: 'skipped', message: 'Skipped: no password.' })
@@ -237,7 +241,7 @@ export function StatementPdfSource({ accounts, cards, plans, hints, seen, onRead
                 </label>
               )}
               {f.status === 'ready' && f.candidates.length === 0 && f.result && (
-                <p className="mt-1 text-destructive">No account or card in the app matches this layout ({LAYOUT_INSTRUMENTS[f.result.layout].join(' / ')}).</p>
+                <p className="mt-1 text-destructive">No {LAYOUT_RULES[f.result.layout].kind} in the app matches this layout ({f.result.layout}).</p>
               )}
               {f.message && <p className={f.status === 'skipped' ? 'mt-1 text-muted-foreground' : 'mt-1 text-destructive'}>{f.message}</p>}
             </li>

@@ -124,13 +124,47 @@ describe('across files', () => {
     const { rows } = stageStatements(
       [
         { instrument: 'KTC', result: ktc },
-        { instrument: 'กสิกร', result: kbank },
+        { instrument: 'KBank', result: kbank },
       ],
       ctx(),
     )
     const transfers = rows.filter((r) => r.kind === 'transfer' && r.to === 'KTC')
     expect(transfers).toHaveLength(1)
-    expect(transfers[0]).toMatchObject({ from: 'กสิกร', amount: 500, date: '2026-06-10' })
+    expect(transfers[0]).toMatchObject({ from: 'KBank', amount: 500, date: '2026-06-10' })
+  })
+
+  it('tracks multiple bank statement windows without overwriting earlier months or bridging gaps', () => {
+    const kbankJun = parseKbank(
+      [
+        '01-06-26 ยอดยกมา 50,000.00',
+        '10-06-26 09:00 โอนเงิน 500.00 49,500.00 K PLUS เพื่อชำระ Ref X1 บัตรเครดิต KTC',
+        '15-06-26 09:00 ชำระเงิน 50.00 49,450.00 EDC/K SHOP/MYQR เพื่อชำระ Ref X2 DEMO CAFE',
+      ],
+      ASOF,
+    )!
+    const ktcMulti = parseKtc(
+      [
+        '03/04/26 04/04/26 Payment-KBANK Mobile - 1,000.00',
+        '10/05/26 11/05/26 Payment-KBANK Mobile - 750.00',
+        '10/06/26 11/06/26 Payment-KBANK Mobile - 500.00',
+      ],
+      ASOF,
+    )!
+    const { rows } = stageStatements(
+      [
+        { instrument: 'KTC', result: ktcMulti },
+        { instrument: 'KBank', result: kbank },
+        { instrument: 'KBank', result: kbankJun },
+      ],
+      ctx(),
+    )
+    const transfers = rows.filter((r) => r.kind === 'transfer' && r.to === 'KTC')
+    // April (1,000) is covered by kbank (skipped on KTC, not present on kbank); May (750) is a gap so kept from KTC;
+    // June (500) is covered by kbankJun (emitted once from kbankJun, skipped on KTC).
+    expect(transfers.map((t) => [t.date, t.amount])).toEqual([
+      ['2026-05-10', 750],
+      ['2026-06-10', 500],
+    ])
   })
 
   it('cancels a purchase against the credit that converted it to an installment', () => {
@@ -274,5 +308,38 @@ describe('making a plan from an installment line', () => {
     expect(withoutPeriodMarker('02/06 DEMO SOFA')).toBe('DEMO SOFA')
     expect(withoutPeriodMarker('DEMO 24/7 SHOP')).toBe('DEMO 24/7 SHOP')
     expect(withoutPeriodMarker('DEMO SOFA PRIN 01/06')).toBe('DEMO SOFA')
+    expect(withoutPeriodMarker('IPP CONVERSION EFR ACCELERATED 6,684.82')).toBe('IPP CONVERSION EFR ACCELERATED')
+  })
+  it('detects unmarked installment lines by plan name on future imports', () => {
+    const uob = parseUob(
+      [
+        '12 NOV 12 NOV IPP CONVERSION EFR ACCELERATED 6,684.82 6,684.82',
+        '13 NOV 13 NOV DEMO COFFEE 120.00',
+        '14 NOV 14 NOV DEMO TRANSIT 45.00',
+      ],
+      '2026-11-20',
+    )!
+    const plan = {
+      id: 'plan-acc',
+      instrument: 'UOB Premier',
+      total: 6,
+      startDate: '2026-09-12',
+      monthly: 6684.82,
+      final: null,
+      name: 'IPP CONVERSION EFR ACCELERATED',
+    }
+    // Same amount -> skipped automatically as already posted by the plan.
+    const same = stageStatements([{ instrument: 'UOB Premier', result: uob }], ctx({ plans: [plan] }))
+    expect(same.rows.map((r) => r.text)).toEqual(['DEMO COFFEE', 'DEMO TRANSIT'])
+    expect(same.issues).toEqual([])
+
+    // Different amount -> offered as an ADR-0024 period override for period 3 of 6.
+    const diff = stageStatements([{ instrument: 'UOB Premier', result: uob }], ctx({ plans: [{ ...plan, monthly: 6500 }] }))
+    expect(diff.rows.find((r) => r.overridesPlan === 'plan-acc')).toMatchObject({
+      overridesPlan: 'plan-acc',
+      installment: { k: 3, total: 6 },
+      amount: 6684.82,
+      needsPlan: false,
+    })
   })
 })

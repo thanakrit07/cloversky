@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { parsePeriodSourceKey, periodSourceKey } from './installmentMaterialiser'
 import { supabase } from './supabase'
 import type { LabelledPlan } from './installmentLabel'
-import type { RatioSplit } from './transactionShares'
+import { applyRatioSplit, computeShareRows, type RatioSplit } from './transactionShares'
 
 export type InstallmentStatus = 'active' | 'done' | 'cancelled'
 
@@ -192,27 +192,137 @@ export function useCreateInstallment(householdId: string) {
   })
 }
 
+export interface InstallmentPropagateOptions {
+  categoryChanged: boolean
+  splitChanged: boolean
+  /** When false (default), settled/cleared periods keep their original Split so old debts do not drift. */
+  includeCleared: boolean
+  frontingMemberId: string | null
+  memberIds: string[]
+}
+
 /**
- * Saves an edit to the plan row. Nothing else moves.
- *
- * D15 is whole again (ADR-0016): a period's label is derived from this row at
- * render time, so renaming a plan is visible everywhere on the next render
- * with no transaction rewritten. The short-lived propagation this hook used to
- * do — and the pattern-matching guard it needed — are gone with the stored
- * label that made them necessary.
+ * Saves an edit to the plan row and optionally propagates Category (to all posted
+ * principal periods) and Responsible/Split (to open/future periods, or all periods
+ * when `includeCleared` is checked).
  */
 export function useUpdateInstallment(householdId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, input }: { id: string; input: Partial<InstallmentInput> }) => {
+    mutationFn: async ({
+      id,
+      input,
+      propagate,
+    }: {
+      id: string
+      input: Partial<InstallmentInput>
+      propagate?: InstallmentPropagateOptions
+    }): Promise<{ categoryUpdated: number; splitUpdated: number; skippedCleared: number }> => {
       const { error } = await supabase.from('installments').update(input).eq('id', id)
       if (error) throw error
+
+      let categoryUpdated = 0
+      let splitUpdated = 0
+      let skippedCleared = 0
+
+      if (!propagate || (!propagate.categoryChanged && !propagate.splitChanged)) {
+        return { categoryUpdated, splitUpdated, skippedCleared }
+      }
+
+      const { data: postedRows, error: fetchErr } = await supabase
+        .from('v_transactions')
+        .select('id, amount, source_key')
+        .eq('household_id', householdId)
+        .like('source_key', `installment:${id}:%`)
+      if (fetchErr) throw fetchErr
+
+      const periods = (postedRows ?? []) as { id: string; amount: number; source_key: string | null }[]
+      if (periods.length === 0) return { categoryUpdated, splitUpdated, skippedCleared }
+
+      // 1. Category propagates safely to all posted principal periods (interest rows stay Card interest).
+      if (propagate.categoryChanged && input.category_id) {
+        const principalIds = periods
+          .filter((r) => {
+            const p = parsePeriodSourceKey(r.source_key)
+            return p && !p.interest
+          })
+          .map((r) => r.id)
+        if (principalIds.length > 0) {
+          const { error: catErr } = await supabase
+            .from('transactions')
+            .update({ category_id: input.category_id, category_kind: 'expense' })
+            .in('id', principalIds)
+          if (catErr) throw catErr
+          categoryUpdated = principalIds.length
+        }
+      }
+
+      // 2. Responsible / Split propagates to open/future periods by default (or all when includeCleared is true).
+      if (propagate.splitChanged) {
+        const allIds = periods.map((r) => r.id)
+        const { data: existingShares, error: shareFetchErr } = await supabase
+          .from('transaction_shares')
+          .select('transaction_id, settled_by_transaction_id')
+          .in('transaction_id', allIds)
+        if (shareFetchErr) throw shareFetchErr
+
+        const clearedTxIds = new Set(
+          (existingShares ?? [])
+            .filter((s) => s.settled_by_transaction_id != null)
+            .map((s) => s.transaction_id as string),
+        )
+
+        const targets = propagate.includeCleared
+          ? periods
+          : periods.filter((r) => !clearedTxIds.has(r.id))
+        skippedCleared = periods.length - targets.length
+
+        if (targets.length > 0) {
+          const targetIds = targets.map((r) => r.id)
+          const ownerId = input.owner_id ?? null
+          const { error: ownerErr } = await supabase
+            .from('transactions')
+            .update({ owner_id: ownerId })
+            .in('id', targetIds)
+          if (ownerErr) throw ownerErr
+
+          const { error: delErr } = await supabase
+            .from('transaction_shares')
+            .delete()
+            .in('transaction_id', targetIds)
+          if (delErr) throw delErr
+
+          const newShares = targets.flatMap((r) =>
+            computeShareRows({
+              kind: 'expense',
+              ownerId,
+              frontingMemberId: propagate.frontingMemberId,
+              amount: Number(r.amount),
+              memberIds: propagate.memberIds,
+              custom: input.split ? applyRatioSplit(input.split, Number(r.amount)) : undefined,
+            }).map((s) => ({
+              household_id: householdId,
+              transaction_id: r.id,
+              ...s,
+            })),
+          )
+          if (newShares.length > 0) {
+            const { error: insErr } = await supabase.from('transaction_shares').insert(newShares)
+            if (insErr) throw insErr
+          }
+          splitUpdated = targets.length
+        }
+      }
+
+      return { categoryUpdated, splitUpdated, skippedCleared }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['installments', householdId] })
-      // The ledger quotes plan names it does not store, so a renamed plan has
-      // to re-render the rows that borrow it.
       queryClient.invalidateQueries({ queryKey: ['installment_labels', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['transactions', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['transaction_shares', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['unsettled_shares', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['settlements', householdId] })
     },
   })
 }

@@ -175,3 +175,58 @@ describe('unknownNames', () => {
     expect(unknownNames(rows, known).map((u) => u.name)).toEqual(['Demo Person A', 'Demo Person C'])
   })
 })
+
+describe('review screen helpers', () => {
+  it('summarises per-file totals and net charges (expense + installments - income)', async () => {
+    const { summarizeStatementFiles } = await import('./statementImport')
+    const map = summarizeStatementFiles([
+      { file: 'nov.pdf', kind: 'expense', amount: 1000, needsPlan: false, periodInterest: null, status: 'new' },
+      { file: 'nov.pdf', kind: 'expense', amount: 500, needsPlan: true, periodInterest: 25, status: 'error' },
+      { file: 'nov.pdf', kind: 'income', amount: 100, needsPlan: false, periodInterest: null, status: 'new' },
+      { file: 'nov.pdf', kind: 'transfer', amount: 2000, needsPlan: false, periodInterest: null, status: 'new' },
+    ])
+    expect(map.get('nov.pdf')).toEqual({
+      count: 4,
+      expense: 1000,
+      installment: 525,
+      income: 100,
+      transfer: 2000,
+      netCharges: 1425,
+      reviewCount: 0,
+    })
+  })
+
+  it('expands a single category change to all editable rows with the same normalised description', async () => {
+    const { linesMatchingDescription } = await import('./statementImport')
+    const rows = [
+      { line: 2, kind: 'expense' as const, description: 'PATREON* MEMBERSHIP' },
+      { line: 5, kind: 'expense' as const, description: 'patreon*  membership ' },
+      { line: 8, kind: 'income' as const, description: 'PATREON* MEMBERSHIP' },
+      { line: 9, kind: 'expense' as const, description: 'OTHER SHOP' },
+    ]
+    expect(linesMatchingDescription(rows, 2, () => true)).toEqual([2, 5])
+  })
+
+  it('applies a JSON category map only to valid live categories matching the row kind', async () => {
+    const { applyCategoryMapJson } = await import('./statementImport')
+    const cats = [
+      { id: 'c-sub', name: 'Subscriptions', kind: 'expense' as const, archived: false, system: false },
+      { id: 'c-tr', name: 'Transport', kind: 'expense' as const, archived: false, system: false },
+    ]
+    const rows = [
+      { line: 2, kind: 'expense' as const, description: 'Patreon* Membership', status: 'review' as const },
+      { line: 3, kind: 'expense' as const, description: 'B-QUIK', status: 'review' as const },
+      { line: 4, kind: 'expense' as const, description: 'UNKNOWN', status: 'review' as const },
+    ]
+    const updates = applyCategoryMapJson(
+      rows,
+      { 'expense:patreon* membership': 'Subscriptions', 'b-quik': 'Transport', unknown: 'NonExistent' },
+      cats,
+      () => true,
+    )
+    expect(updates).toEqual([
+      [2, 'c-sub'],
+      [3, 'c-tr'],
+    ])
+  })
+})

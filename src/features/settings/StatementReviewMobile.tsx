@@ -480,6 +480,11 @@ function OneAtATime({
               <CategoryPickerPanel categories={categories} kind={r.kind as 'income' | 'expense'} selectedId={r.categoryId} onSelect={(c) => onCategory(r.line, c.id)} />
             </div>
             <WhoChips r={r} members={members} whoOf={whoOf} onWho={onWho} />
+            {r.kind === 'expense' && !r.needsPlan && (
+              <Button variant="outline" className="w-full" onClick={() => onPlan(r)}>
+                Make it an installment plan
+              </Button>
+            )}
           </>
         )}
       </div>

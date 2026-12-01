@@ -9,15 +9,9 @@ import type { TransactionKind, Transaction } from './transactions'
 import type { Category } from './categories'
 import { computeShareRows, rescaleTransactionShares } from './transactionShares'
 import { interestSourceKey, periodSourceKey } from './installmentMaterialiser'
+import { normalizeStatementText } from './statements/normalize'
 
-/**
- * The key a description is remembered and looked up by. The same rule as
- * v_category_hints and counterparties.name_key in the database (migration
- * 0034): whitespace collapsed, trimmed, lower-cased. Change one, change both.
- */
-export function normalizeStatementText(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().toLowerCase()
-}
+export { normalizeStatementText }
 
 export type RowStatus = 'error' | 'imported' | 'match' | 'review' | 'new'
 
@@ -379,4 +373,95 @@ export function applyCounterparties(records: Record<string, string>[], memory: R
     // The category chosen for a shop is a spending category: money coming back from it keeps its own.
     return r['Kind'] === 'expense' ? { ...r, Category: rule.category } : r
   })
+}
+
+export interface FileTotalsSummary {
+  count: number
+  expense: number
+  installment: number
+  income: number
+  transfer: number
+  /** expense + installment - income: matches New Charges on page 1 of a card statement. */
+  netCharges: number
+  reviewCount: number
+}
+
+/** Per-file totals so the household can verify against page 1 of each PDF before pressing Apply. */
+export function summarizeStatementFiles(
+  rows: Pick<StatementRow, 'file' | 'kind' | 'amount' | 'needsPlan' | 'periodInterest' | 'status'>[],
+): Map<string, FileTotalsSummary> {
+  const byFile = new Map<string, FileTotalsSummary>()
+  for (const r of rows) {
+    const key = r.file || ''
+    const agg = byFile.get(key) ?? {
+      count: 0,
+      expense: 0,
+      installment: 0,
+      income: 0,
+      transfer: 0,
+      netCharges: 0,
+      reviewCount: 0,
+    }
+    agg.count += 1
+    if (r.status === 'review') agg.reviewCount += 1
+    if (r.needsPlan) agg.installment += r.amount + (r.periodInterest ?? 0)
+    else if (r.kind === 'expense') agg.expense += r.amount
+    else if (r.kind === 'income') agg.income += r.amount
+    else if (r.kind === 'transfer') agg.transfer += r.amount
+    byFile.set(key, agg)
+  }
+  for (const agg of byFile.values()) {
+    agg.expense = Math.round(agg.expense * 100) / 100
+    agg.installment = Math.round(agg.installment * 100) / 100
+    agg.income = Math.round(agg.income * 100) / 100
+    agg.transfer = Math.round(agg.transfer * 100) / 100
+    agg.netCharges = Math.round((agg.expense + agg.installment - agg.income) * 100) / 100
+  }
+  return byFile
+}
+
+/** Finds all editable rows in the batch that share the same kind and normalised description. */
+export function linesMatchingDescription<T extends Pick<StatementRow, 'line' | 'kind' | 'description'>>(
+  rows: T[],
+  line: number,
+  editable: (r: T) => boolean,
+): number[] {
+  const source = rows.find((r) => r.line === line)
+  if (!source) return [line]
+  const key = normalizeStatementText(source.description)
+  if (!key) return [line]
+  const matched = rows
+    .filter((r) => editable(r) && r.kind === source.kind && normalizeStatementText(r.description) === key)
+    .map((r) => r.line)
+  return matched.includes(line) ? matched : [line, ...matched]
+}
+
+/**
+ * Matches a JSON category map (`{ "expense:merchant": "Category" }` or `{ "merchant": "Category" }`)
+ * against editable rows, validating every target category against live household categories.
+ */
+export function applyCategoryMapJson<T extends Pick<StatementRow, 'line' | 'kind' | 'description' | 'status'>>(
+  rows: T[],
+  rawMap: Record<string, unknown>,
+  categories: Pick<Category, 'id' | 'name' | 'kind' | 'archived' | 'system'>[],
+  editable: (r: T) => boolean,
+): [number, string][] {
+  const lookup = new Map<string, string>()
+  for (const [k, v] of Object.entries(rawMap)) {
+    if (typeof v === 'string' && v.trim()) lookup.set(k.trim().toLowerCase(), v.trim())
+  }
+  if (lookup.size === 0) return []
+
+  const live = categories.filter((c) => !c.archived && !c.system)
+  const updates: [number, string][] = []
+  for (const r of rows) {
+    if (!editable(r) || r.kind === 'transfer') continue
+    const norm = normalizeStatementText(r.description)
+    if (!norm) continue
+    const targetName = lookup.get(`${r.kind}:${norm}`) ?? lookup.get(norm)
+    if (!targetName) continue
+    const match = live.find((c) => c.kind === r.kind && c.name === targetName)
+    if (match) updates.push([r.line, match.id])
+  }
+  return updates
 }

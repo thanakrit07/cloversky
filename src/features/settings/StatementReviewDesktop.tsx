@@ -429,6 +429,11 @@ function OneLine({ r, props }: { r: StatementRow; props: Props }) {
             <p className="text-xs font-medium text-muted-foreground">Category</p>
             <CategoryPickerPanel categories={categories} kind={r.kind as 'income' | 'expense'} selectedId={r.categoryId} onSelect={(c) => onCategory([r.line], c.id)} />
           </div>
+          {r.kind === 'expense' && !r.needsPlan && (
+            <Button size="sm" variant="outline" className="w-full" onClick={() => onPlan(r)}>
+              <Layers /> Make it an installment plan
+            </Button>
+          )}
         </>
       )}
 
