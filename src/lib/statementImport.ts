@@ -1,4 +1,4 @@
-// Monthly statement import (ADR-0019). Turns the unmasked staged CSV into rows
+// Monthly statement import (ADR-0019). Turns staged statement records into rows
 // the review screen can show, each with an identity (source_key) so the same
 // line uploaded twice, or two statements whose periods overlap, never inserts
 // twice. Matching against hand-entered rows is only ever a suggestion: the
@@ -119,8 +119,7 @@ export function buildStatementRows(rows: Record<string, string>[], ctx: Statemen
     if (!['income', 'expense', 'transfer'].includes(kind)) issues.push(`Invalid kind "${raw['Kind']}"`)
     const amount = parseAmount(raw['Amount'] ?? '')
     if (amount == null || amount <= 0) issues.push('Amount must be positive (a refund is income under Refund)')
-    // 'Note' is the old pipeline's name for the same column.
-    const description = (raw['Description'] ?? raw['Note'] ?? '').trim()
+    const description = (raw['Description'] ?? '').trim()
 
     const from = instrument(raw['Account or card'] ?? '')
     if (from.issue) issues.push(from.issue)

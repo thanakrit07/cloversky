@@ -16,7 +16,6 @@ import type { EntryPrefill } from '@/lib/entryPrefill'
 import { useInstallments } from '@/lib/installments'
 import { InstallmentSheet } from '@/features/installments/InstallmentSheet'
 import { planByName, planStartFor, plansFor, withoutPeriodMarker, type PlanRef } from '@/lib/statements/stage'
-import { parseCsvText } from '@/lib/import/parseCsv'
 import {
   applyCategoryMapJson,
   applyCounterparties,
@@ -76,7 +75,7 @@ function clearDraft() {
   }
 }
 
-// ADR-0019: the unmasked statement CSV is read here in the browser and written
+// ADR-0019: statements are read here in the browser and written
 // only on Apply. Nothing is accepted by default — "Accept all" is one tap.
 export function StatementImportScreen({ onClose }: { onClose: () => void }) {
   const { householdId, self, members } = useHousehold()
@@ -265,30 +264,6 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
             setCsvRows(staged)
           }}
         />
-        <details className="mx-auto max-w-2xl p-4 text-sm">
-          <summary className="cursor-pointer text-muted-foreground">From the old pipeline (CSV)</summary>
-          <div className="space-y-3 pt-3">
-            <p>Pick <code>statements/raw/final/transactions.csv</code> (after <code>npm run statements:unmask</code>).</p>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={async (e) => {
-                const file = e.target.files?.[0]
-                if (!file) return
-                try {
-                  setWarnings([])
-                  setFileMeta([])
-                  setOrphans([])
-                  setSupersede(new Set())
-                  setCsvRows(parseCsvText(await file.text()).rows)
-                } catch (err) {
-                  toast.error(`Couldn't read this CSV: ${err instanceof Error ? err.message : String(err)}`)
-                }
-                e.target.value = '' // picking the same file again should still fire onChange
-              }}
-            />
-          </div>
-        </details>
       </div>
     )
   }

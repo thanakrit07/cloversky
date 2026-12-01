@@ -30,6 +30,6 @@ dist-ssr
 # Raw sheet exports and statement PDFs — real financial data, never committed
 /statements/raw
 
-# Working files for scripts/pdf_statement_mask.py — masked (placeholder) text only,
-# not sensitive, but generated/working data, not source
+# Working files for the local statement scripts (scripts/extract-safe.ts,
+# scripts/import-local.ts) — generated data, not source
 /statements/staging

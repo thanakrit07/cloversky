@@ -92,9 +92,8 @@ is a less useful sample, not a leak. The output is never written to disk.
 ## Consequences
 
 The Python pipeline (`pdf_statement_mask.py`, `check_masked.py`, the staging
-step) and the CSV step of the review screen stay until one real month has been
-imported through the new path and matches what the old path produced, then they
-are deleted. Until then both routes write the same rows with the same keys.
+step) and the CSV step of the review screen were kept until the new path had
+proved itself on real statements, and were deleted in December 2026.
 
 A bank that changes how its statement looks breaks that bank's parser, visibly,
 and someone has to update it. That is the cost of not having a reader that

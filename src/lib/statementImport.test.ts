@@ -20,7 +20,7 @@ const row = (o: Record<string, string> = {}) => ({
   Category: 'Food',
   'Account or card': 'KTC',
   'To account or card': '',
-  Note: 'CAFE AMAZON',
+  Description: 'CAFE AMAZON',
   Details: '',
   Owner: '',
   ...o,

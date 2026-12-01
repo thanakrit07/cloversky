@@ -11,12 +11,9 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "prepare": "git config core.hooksPath scripts/hooks || true",
-    "statements:mask": "python3 scripts/pdf_statement_mask.py mask statements/raw/statements/*.pdf",
-    "statements:mask:force": "python3 scripts/pdf_statement_mask.py mask statements/raw/statements/*.pdf --force",
     "statements:shape": "tsx scripts/statement-shape.mjs",
     "statements:extract-safe": "tsx scripts/extract-safe.ts",
-    "statements:import-local": "tsx --env-file=.env.local scripts/import-local.ts",
-    "statements:unmask": "python3 scripts/pdf_statement_mask.py unmask statements/staging/staged.csv"
+    "statements:import-local": "tsx --env-file=.env.local scripts/import-local.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
