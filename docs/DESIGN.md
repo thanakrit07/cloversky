@@ -877,7 +877,7 @@ The v2 quick-add (amount-first with the system numpad auto-opening over a scroll
 │  Date      Fri 31/07      ⟳ Rep/Inst.
 │  Amount    240.00                    ← opens keypad below, not the keyboard
 │  Category  Food › Coffee             ← opens picker below
-│  Account   KTC                       ← opens picker below
+│  Account   Card A                    ← opens picker below
 │  Note      _______________           ← free text, system keyboard OK
 ├──────────────────────────────┤
 │        fixed picker panel            ← swaps between keypad /

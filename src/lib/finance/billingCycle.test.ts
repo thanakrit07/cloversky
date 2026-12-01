@@ -100,7 +100,7 @@ describe('closedCycleAsOf', () => {
 
 describe('cycleDueInMonth', () => {
   it('returns the cycle closing in the same month when due_day > statement_day', () => {
-    // KTC-style: statement 19th, due 25th — the 20 Jul–19 Aug cycle is due 25 Aug.
+    // statement 19th, due 25th — the 20 Jul–19 Aug cycle is due 25 Aug.
     const card = { statement_day: 19, due_day: 25 }
     expect(cycleDueInMonth(card, '2026-08')).toEqual({
       start: '2026-07-20',

@@ -15,7 +15,7 @@ const plan = (over: Partial<PlanLike>): PlanLike => ({
 describe('debt', () => {
   it('ranks by rate, then smaller balance first', () => {
     const d = (id: string, rate: number, outstanding: number): Debt => ({ id, name: id, kind: 'installment', rate, outstanding, monthly: 0, endsIn: '' })
-    expect(avalanche([d('a', 0, 100), d('b', 9.99, 5000), d('c', 9.99, 2000)]).map((x) => x.id)).toEqual(['c', 'b', 'a'])
+    expect(avalanche([d('a', 0, 100), d('b', 12, 5000), d('c', 12, 2000)]).map((x) => x.id)).toEqual(['c', 'b', 'a'])
   })
 
   it('owes the periods after today, with an odd final one', () => {
@@ -27,7 +27,7 @@ describe('debt', () => {
   it('finds the debt-free month and counts a carried card once', () => {
     const months = payoffByMonth(
       [plan({}), plan({ id: 'q', name: 'Laptop', start_date: '2026-10-20', total_periods: 2, monthly_amount: 500 })],
-      [{ id: 'c', name: 'KTC', annual_interest_rate: 16, amount: 300 }],
+      [{ id: 'c', name: 'Card A', annual_interest_rate: 16, amount: 300 }],
       '2026-10-10',
     )
     expect(months.map((m) => [m.month, m.due, m.remaining])).toEqual([

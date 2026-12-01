@@ -539,7 +539,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
                     Billed as a separate interest line
                   </Label>
                   <p className="text-[11px] text-muted-foreground">
-                    Turn on if the card prints interest on its own line (e.g. CardX / KTC). Leave off if bundled in the monthly amount.
+                    Turn on if the card prints interest on its own line. Leave off if bundled in the monthly amount.
                   </p>
                 </div>
                 <Switch id="inst-sep-interest" checked={separateInterest} onCheckedChange={setSeparateInterest} />

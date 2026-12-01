@@ -24,7 +24,7 @@ describe('coverage', () => {
 describe('rulesFromRows', () => {
   const names = {
     accounts: [{ id: 'a1', name: 'กสิกร' }],
-    cards: [{ id: 'c1', name: 'KTC' }],
+    cards: [{ id: 'c1', name: 'Card A' }],
     members: [{ id: 'm1', display_name: 'Demo Partner' }],
     categories: [{ id: 'k1', name: 'Food' }],
   }
@@ -40,7 +40,7 @@ describe('rulesFromRows', () => {
       ],
       names,
     )
-    expect(rules.get('a')).toEqual({ role: 'own_account', target: 'KTC' })
+    expect(rules.get('a')).toEqual({ role: 'own_account', target: 'Card A' })
     expect(rules.get('b')).toEqual({ role: 'member', memberName: 'Demo Partner' })
     expect(rules.get('c')).toEqual({ role: 'merchant', category: 'Food' })
     expect(rules.has('d')).toBe(false) // its account no longer exists

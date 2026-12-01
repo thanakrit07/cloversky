@@ -106,7 +106,7 @@ export function decodeRecordsFilter(params: RecordsFilterParams): RecordsFilterS
 }
 
 // One line for the summary strip that replaces the old per-filter chip row,
-// e.g. "Food +2 more · KTC" or "No transfers". Empty when nothing is active
+// e.g. "Food +2 more · Card A" or "No transfers". Empty when nothing is active
 // (callers should hide the strip entirely in that case).
 export function describeRecordsFilter(
   filter: RecordsFilterState,

@@ -22,7 +22,7 @@ function tx(overrides: Partial<Transaction> = {}): Transaction {
     amount: 100,
     owner_id: null,
     from_account_id: null,
-    from_card_id: 'card-ktc',
+    from_card_id: 'card-a',
     to_account_id: null,
     to_card_id: null,
     note: null,
@@ -71,10 +71,10 @@ describe('matchesRecordsFilter', () => {
   })
 
   it('restricts to transactions touching one of the selected accounts/cards, on any of the four sides', () => {
-    const filter: RecordsFilterState = { ...ALL_RECORDS_FILTERS, instrumentIds: ['acct-kbank'] }
-    expect(matchesRecordsFilter(tx({ from_account_id: 'acct-kbank', from_card_id: null }), filter)).toBe(true)
-    expect(matchesRecordsFilter(tx({ to_account_id: 'acct-kbank', from_card_id: null }), filter)).toBe(true)
-    expect(matchesRecordsFilter(tx({ from_card_id: 'card-ktc' }), filter)).toBe(false)
+    const filter: RecordsFilterState = { ...ALL_RECORDS_FILTERS, instrumentIds: ['acct-a'] }
+    expect(matchesRecordsFilter(tx({ from_account_id: 'acct-a', from_card_id: null }), filter)).toBe(true)
+    expect(matchesRecordsFilter(tx({ to_account_id: 'acct-a', from_card_id: null }), filter)).toBe(true)
+    expect(matchesRecordsFilter(tx({ from_card_id: 'card-a' }), filter)).toBe(false)
   })
 
   it('an instrument restriction still lets a matching transfer through even when includeTransfers would otherwise block it — no: includeTransfers wins for transfers regardless', () => {
@@ -82,11 +82,11 @@ describe('matchesRecordsFilter', () => {
     // restriction is an *additional* AND, not an override of it.
     const filter: RecordsFilterState = {
       ...ALL_RECORDS_FILTERS,
-      instrumentIds: ['acct-kbank'],
+      instrumentIds: ['acct-a'],
       includeTransfers: false,
     }
     expect(
-      matchesRecordsFilter(tx({ kind: 'transfer', category_id: null, from_account_id: 'acct-kbank' }), filter),
+      matchesRecordsFilter(tx({ kind: 'transfer', category_id: null, from_account_id: 'acct-a' }), filter),
     ).toBe(false)
   })
 })
@@ -126,7 +126,7 @@ describe('URL encode/decode', () => {
 describe('describeRecordsFilter', () => {
   const nameOf = {
     category: (id: string) => ({ 'cat-food': 'Food', 'cat-transport': 'Transport' })[id],
-    instrument: (id: string) => ({ 'card-ktc': 'KTC' })[id],
+    instrument: (id: string) => ({ 'card-a': 'Card A' })[id],
   }
 
   it('is empty for the default filter', () => {
@@ -146,10 +146,10 @@ describe('describeRecordsFilter', () => {
   it('joins multiple axes with a middle dot', () => {
     expect(
       describeRecordsFilter(
-        { ...ALL_RECORDS_FILTERS, categoryIds: ['cat-food'], instrumentIds: ['card-ktc'] },
+        { ...ALL_RECORDS_FILTERS, categoryIds: ['cat-food'], instrumentIds: ['card-a'] },
         nameOf,
       ),
-    ).toBe('Food · KTC')
+    ).toBe('Food · Card A')
   })
 
   it('names the transfer/uncategorized toggles when off', () => {

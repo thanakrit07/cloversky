@@ -40,9 +40,9 @@ describe('periodLineFor', () => {
 
 describe('hasPlanNear', () => {
   it('needs a plan on the same card starting within two months of the credit', () => {
-    const orphan = { instrument: 'CardX', date: '2026-09-05' }
-    expect(hasPlanNear(orphan, [{ instrument: 'CardX', startDate: '2026-10-01' }])).toBe(true)
-    expect(hasPlanNear(orphan, [{ instrument: 'KTC', startDate: '2026-10-01' }])).toBe(false)
-    expect(hasPlanNear(orphan, [{ instrument: 'CardX', startDate: '2026-01-01' }])).toBe(false)
+    const orphan = { instrument: 'Card A', date: '2026-09-05' }
+    expect(hasPlanNear(orphan, [{ instrument: 'Card A', startDate: '2026-10-01' }])).toBe(true)
+    expect(hasPlanNear(orphan, [{ instrument: 'Card B', startDate: '2026-10-01' }])).toBe(false)
+    expect(hasPlanNear(orphan, [{ instrument: 'Card A', startDate: '2026-01-01' }])).toBe(false)
   })
 })

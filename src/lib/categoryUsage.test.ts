@@ -9,7 +9,7 @@ import { toMaps, type CategoryUsageData } from './categoryUsage'
 // the Maps are rebuilt per observer by `select`.
 describe('category usage data', () => {
   const sample: CategoryUsageData = {
-    lastInstrument: { 'cat-food': { accountId: null, cardId: 'card-ktc' } },
+    lastInstrument: { 'cat-food': { accountId: null, cardId: 'card-a' } },
   }
 
   it('survives a JSON round-trip, which is what persistence does to it', () => {
@@ -18,7 +18,7 @@ describe('category usage data', () => {
 
   it('rebuilds working Maps from round-tripped data', () => {
     const restored = toMaps(JSON.parse(JSON.stringify(sample)) as CategoryUsageData)
-    expect(restored.lastInstrument.get('cat-food')).toEqual({ accountId: null, cardId: 'card-ktc' })
+    expect(restored.lastInstrument.get('cat-food')).toEqual({ accountId: null, cardId: 'card-a' })
   })
 
   it('returns empty Maps rather than throwing when there is no usage yet', () => {
