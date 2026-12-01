@@ -15,9 +15,9 @@ const ctx: ImportContext = {
     { name: 'Salary', kind: 'income' },
     { name: 'Electronics', kind: 'expense' },
   ],
-  accounts: [{ name: 'Bank — Earth' }],
+  accounts: [{ name: 'Bank — Alex' }],
   cards: [{ name: 'Card •• 1234' }],
-  members: [{ name: 'Earth' }, { name: 'Ploy' }],
+  members: [{ name: 'Alex' }, { name: 'Sam' }],
 }
 
 function hasError(issues: { severity: string; field?: string }[], field: string): boolean {
@@ -203,7 +203,7 @@ describe('validateRecurringRuleRow', () => {
   it('rejects category for a transfer row instead of requiring it', () => {
     const { value, issues } = validateRecurringRuleRow(
       1,
-      { ...base, kind: 'transfer', category: '', toInstrument: 'Bank — Earth' },
+      { ...base, kind: 'transfer', category: '', toInstrument: 'Bank — Alex' },
       ctx,
       'dmy',
     )
@@ -224,7 +224,7 @@ describe('validateTransactionRow', () => {
     kind: 'expense',
     amount: '250',
     category: 'Groceries',
-    instrument: 'Bank — Earth',
+    instrument: 'Bank — Alex',
     toInstrument: '',
     note: 'Coffee',
     description: '',
@@ -259,7 +259,7 @@ describe('validateTransactionRow', () => {
   it('rejects a transfer to the same instrument it came from', () => {
     const { value, issues } = validateTransactionRow(
       1,
-      { ...base, kind: 'transfer', category: '', instrument: 'Bank — Earth', toInstrument: 'Bank — Earth' },
+      { ...base, kind: 'transfer', category: '', instrument: 'Bank — Alex', toInstrument: 'Bank — Alex' },
       ctx,
       'dmy',
     )

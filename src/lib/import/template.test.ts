@@ -45,9 +45,9 @@ const context: ImportContext = {
     { name: 'Electronics', kind: 'expense' },
     { name: 'Subscriptions', kind: 'expense' },
   ],
-  accounts: [{ name: 'Bank — Earth' }],
+  accounts: [{ name: 'Bank — Alex' }],
   cards: [{ name: 'Card •• 1234' }],
-  members: [{ name: 'Earth' }],
+  members: [{ name: 'Alex' }],
 }
 
 // The bug this pins: row 2 used to be derived from `required` alone, which
@@ -80,6 +80,6 @@ describe('the transactions template demonstrates a card bill payment', () => {
     expect(row.Kind).toBe('transfer')
     expect(row.Category).toBe('')
     expect(row['To account or card']).toBe('Card •• 1234')
-    expect(row['Account or card']).toBe('Bank — Earth')
+    expect(row['Account or card']).toBe('Bank — Alex')
   })
 })

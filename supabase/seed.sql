@@ -1,5 +1,5 @@
 -- Local dev seed data only (never run against production). Two household
--- members (เอิร์ธ, พลอย) with cards, accounts, categories, and a mix of
+-- members (สมชาย, สมหญิง) with cards, accounts, categories, and a mix of
 -- personal, shared, and borrowed transactions -- exercising both debt_kinds
 -- from 0023_shared_expense_views.sql in different settlement states -- so
 -- the Overview UI can be tried against realistic data before touching real
@@ -20,12 +20,12 @@ insert into auth.users (
   is_sso_user, is_anonymous
 ) values
   ('00000000-0000-0000-0000-000000000000', '10000000-0000-0000-0000-0000000000e1',
-   'authenticated', 'authenticated', 'earth@example.com',
+   'authenticated', 'authenticated', 'alex@example.com',
    extensions.crypt('password123', extensions.gen_salt('bf')), now(),
    '{"provider":"email","providers":["email"]}', '{}', now(), now(),
    '', '', '', '', false, false),
   ('00000000-0000-0000-0000-000000000000', '10000000-0000-0000-0000-0000000000e2',
-   'authenticated', 'authenticated', 'ploy@example.com',
+   'authenticated', 'authenticated', 'sam@example.com',
    extensions.crypt('password123', extensions.gen_salt('bf')), now(),
    '{"provider":"email","providers":["email"]}', '{}', now(), now(),
    '', '', '', '', false, false);
@@ -34,9 +34,9 @@ insert into auth.identities (
   provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
 ) values
   ('10000000-0000-0000-0000-0000000000e1', '10000000-0000-0000-0000-0000000000e1',
-   '{"sub":"10000000-0000-0000-0000-0000000000e1","email":"earth@example.com"}', 'email', now(), now(), now()),
+   '{"sub":"10000000-0000-0000-0000-0000000000e1","email":"alex@example.com"}', 'email', now(), now(), now()),
   ('10000000-0000-0000-0000-0000000000e2', '10000000-0000-0000-0000-0000000000e2',
-   '{"sub":"10000000-0000-0000-0000-0000000000e2","email":"ploy@example.com"}', 'email', now(), now(), now());
+   '{"sub":"10000000-0000-0000-0000-0000000000e2","email":"sam@example.com"}', 'email', now(), now(), now());
 
 -- Household + members
 insert into households (id, name) values
@@ -44,9 +44,9 @@ insert into households (id, name) values
 
 insert into household_members (id, household_id, user_id, display_name, color) values
   ('10000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000000',
-   '10000000-0000-0000-0000-0000000000e1', 'เอิร์ธ', '#3b82f6'),
+   '10000000-0000-0000-0000-0000000000e1', 'สมชาย', '#3b82f6'),
   ('10000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-000000000000',
-   '10000000-0000-0000-0000-0000000000e2', 'พลอย', '#f97316');
+   '10000000-0000-0000-0000-0000000000e2', 'สมหญิง', '#f97316');
 
 -- One card per person (ownership convention: owner_id = a member, or null
 -- meaning shared -- see 0002_accounts_cards_categories.sql).
@@ -66,9 +66,9 @@ insert into cards (id, household_id, name, credit_limit, statement_day, due_day,
 -- money between these (0003_transactions_and_recurring_rules.sql).
 insert into accounts (id, household_id, name, type, owner_id, anchor_balance, anchor_date) values
   ('10000000-0000-0000-0000-0000000000b1', '10000000-0000-0000-0000-000000000000',
-   'บัญชีธนาคาร เอิร์ธ', 'bank', '10000000-0000-0000-0000-0000000000a1', 20000, '2026-07-01'),
+   'บัญชีธนาคาร สมชาย', 'bank', '10000000-0000-0000-0000-0000000000a1', 20000, '2026-07-01'),
   ('10000000-0000-0000-0000-0000000000b2', '10000000-0000-0000-0000-000000000000',
-   'บัญชีธนาคาร พลอย', 'bank', '10000000-0000-0000-0000-0000000000a2', 15000, '2026-07-01');
+   'บัญชีธนาคาร สมหญิง', 'bank', '10000000-0000-0000-0000-0000000000a2', 15000, '2026-07-01');
 
 -- ADR-0013: the app reads an account's balance from account_anchors, not
 -- from the accounts.anchor_balance/anchor_date columns above -- those exist
@@ -132,13 +132,13 @@ insert into transactions (id, household_id, date, kind, category_id, category_ki
   ('10000000-0000-0000-0000-000000000209', '10000000-0000-0000-0000-000000000000', '2026-07-16', 'expense',
    '10000000-0000-0000-0000-000000000106', 'expense', 'สกินแคร์', 890, '10000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-0000000000c2');
 
--- A borrow (debt_kind = 'borrow'): เอิร์ธ's own laptop bag, but his card had
--- no room left so he paid with พลอย's card. owner_id (a1) differs from the
--- paying card's owner_id (a2), so the whole amount is เอิร์ธ's -- one
+-- A borrow (debt_kind = 'borrow'): สมชาย's own laptop bag, but his card had
+-- no room left so he paid with สมหญิง's card. owner_id (a1) differs from the
+-- paying card's owner_id (a2), so the whole amount is สมชาย's -- one
 -- full-amount share below, same as any transaction shaped like this.
 insert into transactions (id, household_id, date, kind, category_id, category_kind, note, amount, owner_id, from_card_id) values
   ('10000000-0000-0000-0000-000000000210', '10000000-0000-0000-0000-000000000000', '2026-07-18', 'expense',
-   '10000000-0000-0000-0000-000000000106', 'expense', 'กระเป๋าโน้ตบุ๊ก (ยืมบัตรพลอยจ่าย)', 690, '10000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000c2');
+   '10000000-0000-0000-0000-000000000106', 'expense', 'กระเป๋าโน้ตบุ๊ก (ยืมบัตรสมหญิงจ่าย)', 690, '10000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000c2');
 
 -- The breakdowns computeShareRows would write for the transactions above:
 -- 201-204 split evenly (owner_id null, 2 members, divides cleanly); 210 is
@@ -155,8 +155,8 @@ insert into transaction_shares (household_id, transaction_id, member_id, share_a
   ('10000000-0000-0000-0000-000000000000', '10000000-0000-0000-0000-000000000204', '10000000-0000-0000-0000-0000000000a2', 240),
   ('10000000-0000-0000-0000-000000000000', '10000000-0000-0000-0000-000000000210', '10000000-0000-0000-0000-0000000000a1', 690);
 
--- One repayment already happened: พลอย paid back her half of the restaurant
--- bill by transferring into เอิร์ธ's account. It's a real transfer -- kind =
+-- One repayment already happened: สมหญิง paid back her half of the restaurant
+-- bill by transferring into สมชาย's account. It's a real transfer -- kind =
 -- 'transfer', moves between the accounts above -- so it shows up in the
 -- ledger exactly like any other movement of money; nothing distinguishes a
 -- repayment from any other transfer except which shares point at it.
@@ -165,7 +165,7 @@ insert into transactions (id, household_id, date, kind, category_id, category_ki
    null, null, '', 430, '10000000-0000-0000-0000-0000000000a2',
    '10000000-0000-0000-0000-0000000000b2', '10000000-0000-0000-0000-0000000000b1', 'โอนคืนค่าอาหารเย็น');
 
--- Point พลอย's share of the ฿860 dinner (transaction 202) at that transfer.
+-- Point สมหญิง's share of the ฿860 dinner (transaction 202) at that transfer.
 -- Everything else inserted above stays open.
 update transaction_shares
 set settled_by_transaction_id = '10000000-0000-0000-0000-000000000301'

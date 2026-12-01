@@ -33,10 +33,10 @@ limit, with no balance of any kind. The one utilisation figure in the app, insid
 §6.2's "credit used", so it understated how much of the limit was really
 committed. A screen named Balances was showing almost no balances.
 
-**Splitting a card's balance by Borne.** If Mint bears ฿500 of a ฿1,000 charge on
-Earth's card, show the card as ฿500 each. Rejected: it double counts. Earth owes
-the bank the whole ฿1,000 — the bank has never heard of Mint — and Mint's ฿500
-is *already* modelled as a Debt to Earth. Counting it again as a share of the
+**Splitting a card's balance by Borne.** If Sam bears ฿500 of a ฿1,000 charge on
+Alex's card, show the card as ฿500 each. Rejected: it double counts. Alex owes
+the bank the whole ฿1,000 — the bank has never heard of Sam — and Sam's ฿500
+is *already* modelled as a Debt to Alex. Counting it again as a share of the
 card makes the same ฿500 appear in two places. This is exactly the Fronted vs
 Borne distinction CONTEXT.md already draws: Fronted decides what is owed to the
 bank, Borne decides what is owed between the two people.
@@ -44,9 +44,9 @@ bank, Borne decides what is owed between the two people.
 **Leaving inter-member debts out of net worth.** Simpler, and the "Between us"
 section already shows them on the same screen. Rejected because it makes the
 per-person figure wrong in the very case the previous decision creates: with the
-card unsplit, Earth reads as ฿1,000 in the hole when the true position is ฿500.
+card unsplit, Alex reads as ฿1,000 in the hole when the true position is ฿500.
 Including them also restores D14's invariant — inter-member debts net to zero
-across the household, so `Earth (−1,000 + 500) + Mint (−500) = −1,000 = All`.
+across the household, so `Alex (−1,000 + 500) + Sam (−500) = −1,000 = All`.
 The two people's net worth adds up to the household's only if the debts are in.
 
 **Summing available credit into the headline.** Rejected on the same grounds the
@@ -77,7 +77,7 @@ showing only the remaining limit would leave the headline's negative term
 invisible and unexplainable.
 
 A Common Pot sits outside every net worth figure, including the household's own.
-`Earth + Mint = All` holds for the personal figures, and the pot is reported
+`Alex + Sam = All` holds for the personal figures, and the pot is reported
 beside them rather than inside them — so the sum never silently disagrees with
 the rows above it, which is the failure mode migration 0023 already leaves a
 warning about.

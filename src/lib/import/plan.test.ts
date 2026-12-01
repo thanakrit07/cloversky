@@ -13,16 +13,16 @@ function file(headers: string[], rows: string[][]): { headers: string[]; rows: R
 describe('buildPlan — cross-file name resolution', () => {
   it('lets a transaction reference an account created earlier in the same run', () => {
     const files: FilesInput = {
-      accounts: file(['name', 'type', 'owner', 'openingBalance', 'openingAsOf'], [['Bank — Earth', 'bank', '', '', '']]),
+      accounts: file(['name', 'type', 'owner', 'openingBalance', 'openingAsOf'], [['Bank — Alex', 'bank', '', '', '']]),
       categories: file(['name', 'kind', 'parent', 'icon', 'color'], [['Groceries', 'expense', '', '', '']]),
       transactions: file(
         ['date', 'kind', 'amount', 'category', 'instrument', 'toInstrument', 'note', 'description', 'owner'],
-        [['03/01/2026', 'expense', '250', 'Groceries', 'Bank — Earth', '', 'Coffee', '', '']],
+        [['03/01/2026', 'expense', '250', 'Groceries', 'Bank — Alex', '', 'Coffee', '', '']],
       ),
     }
     const plan = buildPlan(files, emptyRowEdits(), ctx, 'dmy', '2026-01-10')
     expect(plan.transactions[0].value).not.toBeNull()
-    expect(plan.transactions[0].value?.instrumentName).toBe('Bank — Earth')
+    expect(plan.transactions[0].value?.instrumentName).toBe('Bank — Alex')
     expect(plan.issues.filter((i) => i.severity === 'error')).toEqual([])
   })
 
@@ -40,11 +40,11 @@ describe('buildPlan — cross-file name resolution', () => {
   })
 
   it('resolves against the existing household context, not just this run', () => {
-    const withExisting: ImportContext = { ...emptyContext(), accounts: [{ name: 'Bank — Earth' }], categories: [{ name: 'Groceries', kind: 'expense' }] }
+    const withExisting: ImportContext = { ...emptyContext(), accounts: [{ name: 'Bank — Alex' }], categories: [{ name: 'Groceries', kind: 'expense' }] }
     const files: FilesInput = {
       transactions: file(
         ['date', 'kind', 'amount', 'category', 'instrument', 'toInstrument', 'note', 'description', 'owner'],
-        [['03/01/2026', 'expense', '250', 'Groceries', 'Bank — Earth', '', '', '', '']],
+        [['03/01/2026', 'expense', '250', 'Groceries', 'Bank — Alex', '', '', '', '']],
       ),
     }
     const plan = buildPlan(files, emptyRowEdits(), withExisting, 'dmy', '2026-01-10')
@@ -55,12 +55,12 @@ describe('buildPlan — cross-file name resolution', () => {
 describe('buildPlan — row edits', () => {
   const baseFiles: FilesInput = {
     categories: file(['name', 'kind', 'parent', 'icon', 'color'], [['Groceries', 'expense', '', '', '']]),
-    accounts: file(['name', 'type', 'owner', 'openingBalance', 'openingAsOf'], [['Bank — Earth', 'bank', '', '', '']]),
+    accounts: file(['name', 'type', 'owner', 'openingBalance', 'openingAsOf'], [['Bank — Alex', 'bank', '', '', '']]),
     transactions: file(
       ['date', 'kind', 'amount', 'category', 'instrument', 'toInstrument', 'note', 'description', 'owner'],
       [
-        ['03/01/2026', 'expense', '250', 'Wrong Category', 'Bank — Earth', '', 'Row 1', '', ''],
-        ['04/01/2026', 'expense', '100', 'Groceries', 'Bank — Earth', '', 'Row 2', '', ''],
+        ['03/01/2026', 'expense', '250', 'Wrong Category', 'Bank — Alex', '', 'Row 1', '', ''],
+        ['04/01/2026', 'expense', '100', 'Groceries', 'Bank — Alex', '', 'Row 2', '', ''],
       ],
     ),
   }
@@ -87,10 +87,10 @@ describe('buildPlan — row edits', () => {
   it('deleting a row that other rows reference makes those rows error', () => {
     const files: FilesInput = {
       categories: file(['name', 'kind', 'parent', 'icon', 'color'], [['Groceries', 'expense', '', '', '']]),
-      accounts: file(['name', 'type', 'owner', 'openingBalance', 'openingAsOf'], [['Bank — Earth', 'bank', '', '', '']]),
+      accounts: file(['name', 'type', 'owner', 'openingBalance', 'openingAsOf'], [['Bank — Alex', 'bank', '', '', '']]),
       transactions: file(
         ['date', 'kind', 'amount', 'category', 'instrument', 'toInstrument', 'note', 'description', 'owner'],
-        [['03/01/2026', 'expense', '250', 'Groceries', 'Bank — Earth', '', '', '', '']],
+        [['03/01/2026', 'expense', '250', 'Groceries', 'Bank — Alex', '', '', '', '']],
       ),
     }
     const withoutDeletion = buildPlan(files, emptyRowEdits(), ctx, 'dmy', '2026-01-10')
@@ -109,8 +109,8 @@ describe('buildPlan — duplicate name warnings', () => {
       accounts: file(
         ['name', 'type', 'owner', 'openingBalance', 'openingAsOf'],
         [
-          ['Bank — Earth', 'bank', '', '', ''],
-          ['Bank — Earth', 'cash', '', '', ''],
+          ['Bank — Alex', 'bank', '', '', ''],
+          ['Bank — Alex', 'cash', '', '', ''],
         ],
       ),
     }
@@ -253,7 +253,7 @@ describe('buildPlan — consequences', () => {
     const files: FilesInput = {
       accounts: file(
         ['name', 'type', 'owner', 'openingBalance', 'openingAsOf'],
-        [['Bank — Earth', 'bank', '', '15000', '01/01/2026']],
+        [['Bank — Alex', 'bank', '', '15000', '01/01/2026']],
       ),
     }
     const plan = buildPlan(files, emptyRowEdits(), ctx, 'dmy', '2026-01-10')

@@ -63,8 +63,8 @@ seeded users below.
 
 ## Seeded login (supabase/seed.sql)
 
-- `earth@example.com` / `password123` -- member "เอิร์ธ"
-- `ploy@example.com` / `password123` -- member "พลอย"
+- `alex@example.com` / `password123` -- member "สมชาย"
+- `sam@example.com` / `password123` -- member "สมหญิง"
 
 Both already belong to the same seeded household -- the app should go
 straight past the "create household" screen for either login.

@@ -9,9 +9,9 @@ const context: ImportContext = {
     { name: 'Groceries', kind: 'expense' },
     { name: 'Salary', kind: 'income' },
   ],
-  accounts: [{ name: 'Bank — Earth' }],
+  accounts: [{ name: 'Bank — Alex' }],
   cards: [{ name: 'Card •• 1234' }],
-  members: [{ name: 'Earth' }, { name: 'Ploy' }],
+  members: [{ name: 'Alex' }, { name: 'Sam' }],
 }
 
 describe('buildTemplateWorkbook', () => {
@@ -36,7 +36,7 @@ describe('buildTemplateWorkbook', () => {
     const buffer = await blob.arrayBuffer()
     const parsed = await parseXlsxFile(buffer)
     expect(parsed.accounts?.rows).toHaveLength(2)
-    expect(parsed.accounts?.rows[0].Name).toBe('Bank — Earth')
+    expect(parsed.accounts?.rows[0].Name).toBe('Bank — Alex')
   })
 
   it('works with an empty household (no categories/accounts/cards/members yet)', async () => {

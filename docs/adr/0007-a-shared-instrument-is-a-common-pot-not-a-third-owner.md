@@ -27,7 +27,7 @@ a null. Rejected: it walks straight back into the `P1 / P2 / Shared` bucket
 model that D14 deleted. It breaks the invariant that one person's figures plus
 the other's equal the household's — a third bucket means they no longer add up.
 `transaction_shares.member_id` could point at it, producing meaningless rows
-("Shared bears ฿500", "Earth owes Shared"). It cannot express 70/30, which is
+("Shared bears ฿500", "Alex owes Shared"). It cannot express 70/30, which is
 the exact limitation that made D13 abandon null-as-shared for transactions. And
 because it would have to be filtered out of every Who-bears and owner picker in
 the app, it is not really a member — it is `owner_id is null` again, with more

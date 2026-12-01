@@ -4,23 +4,23 @@ import { isSettleKey, repaymentCandidates, type TransferLike } from './transacti
 const t = (id: string, date: string, from: string | null, to: string | null): TransferLike => ({
   id, date, amount: 100, note: null, description: '', from_account_id: from, from_card_id: null, to_account_id: to, to_card_id: null,
 })
-// accounts a1/a2 are Guy's, b1 is Mint's, pot has no owner
-const owners: Record<string, string | null> = { a1: 'guy', a2: 'guy', b1: 'mint', pot: null }
+// accounts a1/a2 are Alex's, b1 is Sam's, pot has no owner
+const owners: Record<string, string | null> = { a1: 'alex', a2: 'alex', b1: 'sam', pot: null }
 const ownerOf = (account: string | null) => (account ? (owners[account] ?? null) : null)
 
 describe('repaymentCandidates', () => {
   const transfers = [t('old', '2026-08-01', 'a1', 'b1'), t('new', '2026-09-01', 'a2', 'b1'), t('back', '2026-09-02', 'b1', 'a1'), t('own', '2026-09-03', 'a1', 'a2'), t('pot', '2026-09-04', 'a1', 'pot')]
 
   it('offers transfers from the payer\'s instruments to the payee\'s, newest first', () => {
-    expect(repaymentCandidates(transfers, ownerOf, 'guy', 'mint', new Set()).map((x) => x.id)).toEqual(['new', 'old'])
+    expect(repaymentCandidates(transfers, ownerOf, 'alex', 'sam', new Set()).map((x) => x.id)).toEqual(['new', 'old'])
   })
 
   it('leaves out the other direction, moves between one person\'s own accounts, and the common pot', () => {
-    expect(repaymentCandidates(transfers, ownerOf, 'mint', 'guy', new Set()).map((x) => x.id)).toEqual(['back'])
+    expect(repaymentCandidates(transfers, ownerOf, 'sam', 'alex', new Set()).map((x) => x.id)).toEqual(['back'])
   })
 
   it('leaves out a transfer that already clears something', () => {
-    expect(repaymentCandidates(transfers, ownerOf, 'guy', 'mint', new Set(['new'])).map((x) => x.id)).toEqual(['old'])
+    expect(repaymentCandidates(transfers, ownerOf, 'alex', 'sam', new Set(['new'])).map((x) => x.id)).toEqual(['old'])
   })
 })
 

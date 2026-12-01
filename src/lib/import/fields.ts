@@ -97,7 +97,7 @@ export const ACCOUNT_FIELDS: FieldSpec[] = [
     description: 'The account name.',
     required: true,
     aliases: ['name', 'account', 'account name'],
-    example: 'Bank — Earth',
+    example: 'Bank — Alex',
     type: 'text',
   },
   {
@@ -118,7 +118,7 @@ export const ACCOUNT_FIELDS: FieldSpec[] = [
     description: 'A household member’s name. Leave blank for a Common Pot (no single owner).',
     required: false,
     aliases: ['owner', 'person'],
-    example: 'Earth',
+    example: 'Alex',
     type: 'member-ref',
   },
   {
@@ -206,7 +206,7 @@ export const CARD_FIELDS: FieldSpec[] = [
     description: 'A household member’s name. Leave blank for a Common Pot.',
     required: false,
     aliases: ['owner', 'person'],
-    example: 'Earth',
+    example: 'Alex',
     type: 'member-ref',
   },
 ]
@@ -613,7 +613,7 @@ export const TRANSACTION_FIELDS: FieldSpec[] = [
     description: 'Where the money came from.',
     required: true,
     aliases: ['account or card', 'account', 'card'],
-    example: 'Bank — Earth',
+    example: 'Bank — Alex',
     type: 'instrument-ref',
   },
   {
