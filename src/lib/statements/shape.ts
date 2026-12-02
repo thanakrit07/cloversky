@@ -9,6 +9,8 @@ export const STRUCTURAL_WORDS: ReadonlySet<string> = new Set(
     // card statements
     'PAYMENT', 'RECEIVED', 'FROM', 'EASY', 'APP', 'IPP', 'INTEREST', 'SETUP', 'CASH', 'ADV', 'FEE', 'PREVIOUS', 'BALANCE', 'TOTAL',
     'THANK', 'YOU', 'CR', 'ADJUST', 'TRANSFER', 'TO', 'FLEXI', 'PAYLATER', 'PAGE', 'BANGKOK', 'THA',
+    // installment conversion and its period lines
+    'ADJ', 'CONVERSION', 'EFR', 'PRIN', 'INT',
     // months on card lines
     'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
     // bank statements: types, channels, bank codes
