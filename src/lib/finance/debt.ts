@@ -96,6 +96,8 @@ export function estimateInstallmentInterest(
 ): EstimatedInterest | null {
   if (!(principal > 0) || !(totalPaid > 0) || !(periods > 0)) return null
   const diff = Math.round((totalPaid - principal) * 100) / 100
+  // Paying back less than the price is not 0% interest: the figures don't belong together.
+  if (diff <= -1) return null
   if (diff <= 0.01) {
     return { totalInterest: 0, flatMonthlyPct: 0, eirAnnualPct: 0, level: 'zero' }
   }

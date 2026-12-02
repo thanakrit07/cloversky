@@ -286,36 +286,43 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
       (l) => !dropped.has(l) && l.direction === 'debit' && !l.isInterest && l.installment?.k === 1,
     )
     const claimed = new Set<StatementLine>()
-    for (const { purchase, credit } of pairs) {
-      const withinWindow = firstPeriods.filter(
-        (l) => !claimed.has(l) && days(l.postedDate ?? l.date, credit.postedDate ?? credit.date) <= 45,
-      )
-      const exact = withinWindow.filter((l) => Math.abs(l.amount * l.installment!.total - purchase.amount) < 1)
-      let match: StatementLine | undefined
-      if (exact.length === 1) {
-        match = exact[0]
-      } else if (exact.length === 0) {
-        const approx = withinWindow.filter((l) => {
-          const total = l.amount * l.installment!.total
-          return total >= purchase.amount * 0.8 && total <= purchase.amount * 1.35
-        })
-        if (approx.length === 1) {
-          match = approx[0]
-        } else if (approx.length === 0) {
-          const generic = withinWindow.filter((l) => /IPP CONVERSION|FLEXI|PAYLATER/i.test(l.text))
-          if (generic.length === 1) match = generic[0]
+    const paired = new Set<StatementLine>() // purchases that have their line
+    // Every exact total is claimed before any near one, so a purchase with no line of its
+    // own cannot take the line that is exactly another's.
+    for (const exactPass of [true, false]) {
+      for (const { purchase, credit } of pairs) {
+        if (paired.has(purchase)) continue
+        const withinWindow = firstPeriods.filter(
+          (l) => !claimed.has(l) && days(l.postedDate ?? l.date, credit.postedDate ?? credit.date) <= 45,
+        )
+        const exact = withinWindow.filter((l) => Math.abs(l.amount * l.installment!.total - purchase.amount) < 1)
+        let match: StatementLine | undefined
+        if (exactPass) {
+          if (exact.length === 1) match = exact[0]
+        } else if (exact.length === 0) {
+          const approx = withinWindow.filter((l) => {
+            const total = l.amount * l.installment!.total
+            return total >= purchase.amount * 0.8 && total <= purchase.amount * 1.35
+          })
+          if (approx.length === 1) {
+            match = approx[0]
+          } else if (approx.length === 0) {
+            const generic = withinWindow.filter((l) => /IPP CONVERSION|FLEXI|PAYLATER/i.test(l.text))
+            if (generic.length === 1) match = generic[0]
+          }
         }
-      }
-      if (match) {
-        claimed.add(match)
-        convertedFromLine.set(match, {
-          text: purchase.text,
-          date: purchase.date,
-          amount: purchase.amount,
-          category: guessCategory(purchase.text, ctx.hints),
-          creditText: credit.text,
-          creditDate: credit.postedDate ?? credit.date,
-        })
+        if (match) {
+          claimed.add(match)
+          paired.add(purchase)
+          convertedFromLine.set(match, {
+            text: purchase.text,
+            date: purchase.date,
+            amount: purchase.amount,
+            category: guessCategory(purchase.text, ctx.hints),
+            creditText: credit.text,
+            creditDate: credit.postedDate ?? credit.date,
+          })
+        }
       }
     }
   }

@@ -366,4 +366,18 @@ describe('making a plan from an installment line', () => {
       },
     })
   })
+  it('gives a line to the purchase it totals exactly, before a nearer-in-file purchase can take it', () => {
+    const parsed = parseUob(
+      [
+        '20 OCT 20 OCT DEMO BIGGER SHOP 6,200.00',
+        '21 OCT 21 OCT DEMO EXACT SHOP 6,000.00',
+        '12 NOV 12 NOV CR ADJ - DEMO BIGGER 6,200.00 CR',
+        '12 NOV 12 NOV CR ADJ - DEMO EXACT 6,000.00 CR',
+        '12 NOV 12 NOV IPP CONVERSION EFR 01/06 1,000.00',
+      ],
+      '2026-11-20',
+    )!
+    const { rows } = stageStatements([{ instrument: 'Card A', result: parsed }], ctx())
+    expect(rows.map((r) => r.convertedFrom?.text)).toEqual(['DEMO EXACT SHOP'])
+  })
 })

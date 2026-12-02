@@ -63,6 +63,8 @@ describe('estimateInstallmentInterest', () => {
       eirAnnualPct: 0,
       level: 'zero',
     })
+    // Less paid back than the price: no estimate rather than a false 0%.
+    expect(estimateInstallmentInterest(6000, 5800, 6)).toBeNull()
     // 0.35%/mo flat over 6 months -> ~7.1% EIR (low)
     const low = estimateInstallmentInterest(10000, 10210, 6)!
     expect(low.flatMonthlyPct).toBeCloseTo(0.35, 2)

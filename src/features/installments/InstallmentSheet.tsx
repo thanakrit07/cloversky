@@ -175,6 +175,9 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
     originalPrincipal && periodsNum > 0
       ? estimateInstallmentInterest(originalPrincipal, totalWithInterest, periodsNum)
       : null
+  // The periods adding up to less than the price means the amount is principal only, or the
+  // statement line was paired with the wrong purchase: say so instead of estimating.
+  const shortfall = originalPrincipal && periodsNum > 0 && totalWithInterest > 0 ? originalPrincipal - totalWithInterest : 0
   // Only where the amount still holds the interest: a separate interest line means it is principal already.
   const splittable =
     !installment && !separateInterest && originalPrincipal ? splitBundledInterest(originalPrincipal, previewMonthly, periodsNum) : null
@@ -363,6 +366,16 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
         <p className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
           This plan replaces the expense you were editing: once it is saved, that expense is removed, because the plan posts every period itself.
         </p>
+      )}
+
+      {originalPrincipal && shortfall >= 1 && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-2.5 text-xs">
+          <p className="font-medium">The periods add up to {formatBaht(shortfall)} less than the purchase</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Original {formatBaht(originalPrincipal)} → Total {formatBaht(totalWithInterest)}. Check the statement: the amount may
+            be principal only (interest on its own line), or it belongs to another purchase.
+          </p>
+        </div>
       )}
 
       {interestEstimate && originalPrincipal && (
