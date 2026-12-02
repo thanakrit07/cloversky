@@ -1,17 +1,13 @@
-import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Check, ChevronRight, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { AmountField } from '@/components/AmountField'
 import { CategoryIcon } from '@/lib/categoryIcons'
 import { CategoryPickerPanel } from '@/components/CategoryPickerPanel'
 import { DatePickerPanel } from '@/components/DatePickerPanel'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EntryPage } from '@/components/EntryPage'
-import { EntryRow } from '@/components/EntryRow'
 import { InstrumentPickerPanel } from '@/components/InstrumentPickerPanel'
 import { type Instrument } from '@/components/InstrumentSelect'
 import { Keypad } from '@/components/Keypad'
@@ -23,6 +19,7 @@ import { useCards } from '@/lib/cards'
 import { categoryPath, useCategories, type Category } from '@/lib/categories'
 import type { EntryPrefill } from '@/lib/entryPrefill'
 import { formatBaht } from '@/lib/format'
+import { periodCharge, periodDate } from '@/lib/finance/billingCycle'
 import { estimateInstallmentInterest, splitBundledInterest } from '@/lib/finance/debt'
 import { useHousehold } from '@/lib/HouseholdContext'
 import { toBuddhistYear } from '@/lib/month'
@@ -31,8 +28,7 @@ import { isValidSplit } from '@/lib/transactionShares'
 import {
   useCreateInstallment,
   useDeleteInstallment,
-  useLinkablePurchases,
-  useSourceTransaction,
+  useInstallmentPayments,
   useUpdateInstallment,
   type Installment,
   type InstallmentInput,
@@ -61,8 +57,113 @@ function splitTotal(total: number, periods: number): { monthly: number; final: n
   return { monthly: monthlyCents / 100, final: finalCents / 100 }
 }
 
+const PERIOD_PRESETS = [3, 4, 6, 10, 12, 24]
+
 type AmountMode = 'total' | 'per-period'
 type PanelKey = 'amount' | 'category' | 'instrument' | 'start'
+
+// One group of the form (2026-12 redesign). On a new plan the groups are
+// numbered and tick themselves off as they fill, so the form reads as four
+// short steps rather than one long list; on an edit nothing is being filled
+// in from scratch, so the numbers go and only the titles stay.
+function Step({
+  number,
+  title,
+  done,
+  optional,
+  right,
+  children,
+}: {
+  number: number | null
+  title: string
+  done?: boolean
+  optional?: boolean
+  right?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="space-y-2">
+      <div className="flex min-h-6 items-center justify-between gap-2 px-1">
+        <h3 className="flex items-center gap-2 text-sm font-medium">
+          {number != null &&
+            (done && !optional ? (
+              <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-label="Done">
+                <Check className="size-3" strokeWidth={3} />
+              </span>
+            ) : (
+              <span
+                className={cn(
+                  'flex size-5 items-center justify-center rounded-full text-[11px] tabular-nums',
+                  optional ? 'border text-muted-foreground' : 'border-2 border-primary font-semibold text-primary',
+                )}
+              >
+                {number}
+              </span>
+            ))}
+          {title}
+          {optional && <span className="text-xs font-normal text-muted-foreground">optional</span>}
+        </h3>
+        {right}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function GroupCard({ children }: { children: ReactNode }) {
+  return <div className="divide-y overflow-hidden rounded-2xl border bg-card">{children}</div>
+}
+
+// A row inside a GroupCard: label on the left, value on the right. With
+// `onClick` it opens the shared bottom panel, like EntryRow does on its own.
+function GroupRow({
+  label,
+  htmlFor,
+  active,
+  onClick,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  active?: boolean
+  onClick?: () => void
+  children: ReactNode
+}) {
+  const labelEl = htmlFor ? (
+    <label htmlFor={htmlFor} className="w-28 shrink-0 text-sm text-muted-foreground">
+      {label}
+    </label>
+  ) : (
+    <span className="w-28 shrink-0 text-sm text-muted-foreground">{label}</span>
+  )
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          'flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors',
+          active ? 'bg-primary/10' : 'active:bg-accent',
+        )}
+      >
+        {labelEl}
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-sm">
+          {children}
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        </span>
+      </button>
+    )
+  }
+  return (
+    <div className="flex min-h-11 items-center gap-3 px-3.5 py-2">
+      {labelEl}
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-sm">{children}</div>
+    </div>
+  )
+}
+
+const rowInput = 'w-full min-w-0 bg-transparent text-right text-sm outline-none placeholder:text-muted-foreground'
+const boxedInput = 'h-8 rounded-lg border border-input bg-background px-2 text-right text-sm tabular-nums outline-none focus-visible:border-ring'
 
 interface Props {
   installment: Installment | null
@@ -72,7 +173,8 @@ interface Props {
   prefill?: EntryPrefill
   // The expense this plan stands in for, when it was opened from a row already
   // saved: the plan posts every period itself, so keeping the original would
-  // count the purchase twice. Removed (soft-deleted) once the plan is saved.
+  // count the purchase twice. Removed (soft-deleted) once the plan is saved,
+  // and kept on the plan as source_transaction_id (0037).
   supersedes?: string
 }
 
@@ -81,6 +183,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   const { data: categories } = useCategories(householdId)
   const { data: accounts } = useAccounts(householdId)
   const { data: cards } = useCards(householdId)
+  const { data: payments } = useInstallmentPayments(householdId)
   const create = useCreateInstallment(householdId)
   const update = useUpdateInstallment(householdId)
   const remove = useDeleteInstallment(householdId)
@@ -146,32 +249,20 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   // A converted purchase whose card bundles the interest into each period: the
   // cash price says how much of the charge is principal.
   const [splitInterest, setSplitInterest] = useState(() => Boolean(prefill?.originalPrincipal && !prefill.periodInterest))
-  const [isCashAdvance, setIsCashAdvance] = useState(installment?.is_cash_advance ?? false)
   const [whoBears, setWhoBears] = useState<PlanWhoBearsValue>({
     ownerId: installment ? installment.owner_id : (prefill?.ownerId ?? self.id),
     split: installment?.split ?? null,
   })
   const [includeCleared, setIncludeCleared] = useState(false)
-  const [note, setNote] = useState(installment?.note ?? prefill?.note ?? '')
-  const [sourceTransactionId, setSourceTransactionId] = useState<string | null>(
-    installment?.source_transaction_id ?? supersedes ?? null,
-  )
-  const [pickingLink, setPickingLink] = useState(false)
-  const [removeLinkedOnSave, setRemoveLinkedOnSave] = useState(true)
+  // Details: the plan's `note`, written as the description of every period it
+  // posts (installmentMaterialiser), and rewritten on them when edited here.
+  const [details, setDetails] = useState(installment?.note ?? prefill?.note ?? '')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const hasSecondaryValues = Boolean(
-    (installment ? installment.annual_interest_rate > 0 : Boolean(prefill?.periodInterest && prefill.periodInterest > 0)) ||
-      installment?.is_cash_advance ||
-      (installment?.note ?? prefill?.note) ||
-      (installment?.source_transaction_id ?? supersedes),
-  )
 
-  const { data: sourceTx } = useSourceTransaction(householdId, sourceTransactionId)
-  const { data: linkCandidates } = useLinkablePurchases(householdId, instrument, startDate, pickingLink)
-  const originalPrincipal = prefill?.originalPrincipal ?? sourceTx?.amount ?? null
-  const totalWithInterest =
-    (installment ? initialAmount : previewTotal) +
-    (installment ? (installment.period_interest ?? 0) * installment.total_periods : periodInterest * periodsNum)
+  // The interest banner and the shortfall warning only make sense on a plan made
+  // from a converted purchase: that is the one case with a cash price to compare to.
+  const originalPrincipal = installment ? null : (prefill?.originalPrincipal ?? null)
+  const totalWithInterest = previewTotal + periodInterest * periodsNum
   const estimated =
     originalPrincipal && periodsNum > 0
       ? estimateInstallmentInterest(originalPrincipal, totalWithInterest, periodsNum)
@@ -179,7 +270,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   // The statement pinned the card's rate down (a plan on the falling balance): say that rate,
   // not one worked back from equal payments the card does not charge.
   const interestEstimate =
-    estimated && prefill?.monthlyRate && !installment
+    estimated && prefill?.monthlyRate
       ? (() => {
           const eirAnnualPct = Math.round(prefill.monthlyRate * 12 * 100) / 100
           return { ...estimated, eirAnnualPct, level: eirAnnualPct <= 10 ? ('low' as const) : eirAnnualPct <= 18 ? ('medium' as const) : ('high' as const) }
@@ -190,10 +281,29 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   const shortfall = originalPrincipal && periodsNum > 0 && totalWithInterest > 0 ? originalPrincipal - totalWithInterest : 0
   // Only where the amount still holds the interest: a separate interest line means it is principal already.
   const splittable =
-    !installment && !separateInterest && originalPrincipal ? splitBundledInterest(originalPrincipal, previewMonthly, periodsNum) : null
+    !separateInterest && originalPrincipal ? splitBundledInterest(originalPrincipal, previewMonthly, periodsNum) : null
   const split = splitInterest ? splittable : null
 
+  // Edit's progress card, from the settlement events (D2) — the same source
+  // the Installments screen counts from.
+  const progress = useMemo(() => {
+    if (!installment) return null
+    const paidPeriods = new Set((payments ?? []).filter((p) => p.installment_id === installment.id).map((p) => p.period_no))
+    let paidAmount = 0
+    let leftAmount = 0
+    let nextPeriod: number | null = null
+    for (let n = 1; n <= installment.total_periods; n++) {
+      if (paidPeriods.has(n)) paidAmount += periodCharge(installment, n)
+      else {
+        leftAmount += periodCharge(installment, n)
+        if (nextPeriod === null) nextPeriod = n
+      }
+    }
+    return { paidPeriods, paidAmount, leftAmount, nextDate: nextPeriod ? periodDate(installment.start_date, nextPeriod) : null }
+  }, [installment, payments])
+
   const categoryChanged = Boolean(installment && categoryId !== installment.category_id)
+  const detailsChanged = Boolean(installment && (details.trim() || null) !== (installment.note?.trim() || null))
   const splitChanged = Boolean(
     installment &&
       (whoBears.ownerId !== installment.owner_id ||
@@ -209,18 +319,25 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
     return ''
   }
 
+  const hasInstrument = Boolean(instrument.accountId || instrument.cardId)
+  const whatDone = name.trim().length > 0 && categoryId != null
+  const scheduleDone = amount.value > 0 && periodsNum > 0 && hasInstrument
   // Category is required, not a nicety: every period posts as an expense, and
   // transactions' category_iff_not_transfer check rejects an expense with no
   // category — so a plan saved without one silently never posts.
-  const canSave =
-    name.trim().length > 0 &&
-    periodsNum > 0 &&
-    amount.value > 0 &&
-    categoryId != null &&
-    Boolean(instrument.accountId || instrument.cardId) &&
-    isValidSplit(whoBears.split)
+  const missing = [
+    !name.trim() && 'Name',
+    categoryId == null && 'Category',
+    !installment && !(amount.value > 0) && 'Amount',
+    !installment && !(periodsNum > 0) && 'Months',
+    !installment && !hasInstrument && 'Billed to',
+    !isValidSplit(whoBears.split) && 'Who pays',
+  ].filter((m): m is string => Boolean(m))
+  const canSave = missing.length === 0
 
   async function handleSave() {
+    const rate = Math.round((Number(monthlyRate) || 0) * 12 * 10000) / 10000
+    const note = details.trim() || null
     // The final period only ever differs from the rest by however the total
     // failed to divide evenly (splitTotal) — never a separately typed figure
     // (§7.2 v3.5: one amount field, entered either way round). null when the
@@ -235,14 +352,13 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           final_amount: installment.final_amount,
           card_id: installment.card_id,
           account_id: installment.account_id,
-          annual_interest_rate: Math.round((Number(monthlyRate) || 0) * 12 * 10000) / 10000,
+          annual_interest_rate: rate,
           period_interest: installment.period_interest,
-          is_cash_advance: isCashAdvance,
           owner_id: whoBears.ownerId,
           split: whoBears.split,
-          note: note || null,
+          note,
           status: installment.status,
-          source_transaction_id: sourceTransactionId,
+          source_transaction_id: installment.source_transaction_id,
         }
       : {
           name: name.trim(),
@@ -255,14 +371,13 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
             : previewFinal !== previewMonthly ? previewFinal : null,
           card_id: instrument.cardId,
           account_id: instrument.accountId,
-          annual_interest_rate: Math.round((Number(monthlyRate) || 0) * 12 * 10000) / 10000,
+          annual_interest_rate: rate,
           period_interest: split ? split.interest : separateInterest && periodInterest > 0 ? periodInterest : null,
-          is_cash_advance: isCashAdvance,
           owner_id: whoBears.ownerId,
           split: whoBears.split,
-          note: note || null,
+          note,
           status: 'active',
-          source_transaction_id: sourceTransactionId,
+          source_transaction_id: supersedes ?? null,
         }
     if (installment) {
       const frontingMemberId = instrument.cardId
@@ -275,27 +390,14 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
         input,
         propagate: {
           categoryChanged,
+          detailsChanged,
           splitChanged,
           includeCleared,
           frontingMemberId,
           memberIds: members.map((m) => m.id),
         },
       })
-      // If the user just linked a live expense to this plan, remove it if checked so it isn't double-counted.
-      if (
-        sourceTransactionId &&
-        sourceTransactionId !== installment.source_transaction_id &&
-        removeLinkedOnSave &&
-        sourceTx &&
-        !sourceTx.deleted_at
-      ) {
-        try {
-          await removeExpense.mutateAsync(sourceTransactionId)
-        } catch (e) {
-          toast.error(`Plan saved, but could not remove linked purchase: ${e instanceof Error ? e.message : 'unknown error'}`)
-        }
-      }
-      const updatedCount = Math.max(res.categoryUpdated, res.splitUpdated)
+      const updatedCount = Math.max(res.categoryUpdated, res.detailsUpdated, res.splitUpdated)
       if (updatedCount > 0) {
         toast.success(
           res.skippedCleared > 0
@@ -322,6 +424,9 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
     await remove.mutateAsync(installment.id)
     onClose()
   }
+
+  const step = (n: number) => (installment ? null : n)
+  const yearlyPct = Math.round((Number(monthlyRate) || 0) * 12 * 100) / 100
 
   return (
     <>
@@ -359,15 +464,18 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
             }}
           />
         ) : (
-          <div className="flex gap-2">
-            {installment && (
-              <Button variant="outline" size="icon" onClick={() => setConfirmingDelete(true)} aria-label="Delete installment">
-                <Trash2 className="size-4" />
+          <div className="space-y-2">
+            {!canSave && <p className="text-center text-xs text-muted-foreground">Still needed: {missing.join(', ')}</p>}
+            <div className="flex gap-2">
+              {installment && (
+                <Button variant="outline" size="icon" onClick={() => setConfirmingDelete(true)} aria-label="Delete installment">
+                  <Trash2 className="size-4" />
+                </Button>
+              )}
+              <Button className="flex-1" onClick={handleSave} disabled={!canSave || create.isPending || update.isPending}>
+                Save
               </Button>
-            )}
-            <Button className="flex-1" onClick={handleSave} disabled={!canSave || create.isPending || update.isPending}>
-              Save
-            </Button>
+            </div>
           </div>
         )
       }
@@ -420,9 +528,9 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           {splittable && (
             <div className="mt-2 flex items-center justify-between gap-2 border-t pt-2 text-foreground">
               <div>
-                <Label htmlFor="inst-split-interest" className="text-xs font-medium">
+                <label htmlFor="inst-split-interest" className="text-xs font-medium">
                   Post principal and interest separately
-                </Label>
+                </label>
                 <p className="text-[11px] text-muted-foreground">
                   Each period: {formatBaht(splittable.monthly)} principal + {formatBaht(splittable.interest)} interest
                   {splittable.final !== splittable.monthly ? ` (last principal ${formatBaht(splittable.final)})` : ''}
@@ -434,107 +542,175 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
         </div>
       )}
 
-      <div className="space-y-1.5">
-        <Label htmlFor="inst-name">Name</Label>
-        {/* No autoFocus: opening the system keyboard the instant the sheet
-            mounts is what shoved the whole sheet off-screen on iOS
-            (DESIGN §7.2 D9 — same bug the amount keypad exists to avoid).
-            Tapping the field remains a deliberate, expected keyboard open. */}
-        <Input id="inst-name" value={name} onChange={(e) => setName(e.target.value)} onFocus={panel.close} />
-      </div>
-
-      <EntryRow
-        label="Category"
-        placeholder={!selectedCategory}
-        active={panel.active === 'category'}
-        onClick={() => panel.toggle('category')}
-        value={
-          selectedCategory ? (
-            <span className="flex items-center gap-1.5">
-              <CategoryIcon icon={selectedCategory.icon} color={selectedCategory.color} className="size-4" />
-              {categoryPath(selectedCategory, categories ?? [])}
-            </span>
-          ) : (
-            'Choose a category'
-          )
-        }
-      />
-
-      {installment ? (
-        <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="font-medium text-foreground">
-              {installment.final_amount && installment.final_amount !== installment.monthly_amount
-                ? `${formatBaht(installment.monthly_amount)} × ${installment.total_periods - 1} + ${formatBaht(installment.final_amount)}`
-                : `${formatBaht(installment.monthly_amount)} × ${installment.total_periods} periods`}
-            </span>
-            <span className="font-mono text-muted-foreground">{formatBaht(initialAmount)} total</span>
-          </div>
-          <p className="text-muted-foreground">
-            Starts {dateRowLabel(installment.start_date)} · {instrumentLabel(instrument)}
-            {installment.period_interest ? ` · +${formatBaht(installment.period_interest)}/mo separate interest` : ''}
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3">
-            <EntryRow label="Start date" active={panel.active === 'start'} onClick={() => panel.toggle('start')} value={dateRowLabel(startDate)} />
-            <div className="space-y-1.5">
-              <Label htmlFor="inst-periods">Total periods</Label>
-              <Input id="inst-periods" type="number" min={1} value={totalPeriods} onChange={(e) => setTotalPeriods(e.target.value)} onFocus={panel.close} />
+      {installment && progress && (
+        <div className="space-y-3 rounded-2xl bg-muted p-4">
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs text-muted-foreground">Per period</div>
+              <div className="text-2xl font-semibold tracking-[-0.03em] tabular-nums">
+                {formatBaht(installment.monthly_amount)}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-2xl font-semibold tabular-nums">
+                {progress.paidPeriods.size}
+                <span className="text-base font-normal text-muted-foreground">/{installment.total_periods}</span>
+              </div>
+              <div className="text-xs text-muted-foreground">periods paid</div>
             </div>
           </div>
+          <div className="flex gap-1" aria-hidden="true">
+            {Array.from({ length: installment.total_periods }, (_, i) => (
+              <span key={i} className={cn('h-1.5 flex-1 rounded-full', progress.paidPeriods.has(i + 1) ? 'bg-primary' : 'bg-background')} />
+            ))}
+          </div>
+          <div className="flex justify-between text-xs tabular-nums">
+            <span>
+              <span className="text-muted-foreground">Paid</span> {formatBaht(progress.paidAmount)}
+            </span>
+            <span>
+              <span className="text-muted-foreground">Left</span> {formatBaht(progress.leftAmount)}
+            </span>
+          </div>
+          <p className="border-t border-background pt-2 text-xs text-muted-foreground">
+            {progress.nextDate ? `Next ${dateRowLabel(progress.nextDate)}` : 'All periods paid'} · {instrumentLabel(instrument)}
+            {installment.final_amount != null && installment.final_amount !== installment.monthly_amount
+              ? ` · last ${formatBaht(installment.final_amount)}`
+              : ''}
+            {installment.period_interest ? ` · +${formatBaht(installment.period_interest)} interest/mo` : ''}
+          </p>
+        </div>
+      )}
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label>{amountMode === 'total' ? 'Total amount' : 'Amount per period'}</Label>
-              <div className="flex gap-1 rounded-lg border p-0.5 text-xs">
-                {(['total', 'per-period'] as const).map((m) => (
+      <Step number={step(1)} title="What is it" done={whatDone}>
+        <GroupCard>
+          <GroupRow label="Name" htmlFor="inst-name">
+            {/* No autoFocus: opening the system keyboard the instant the sheet
+                mounts is what shoved the whole sheet off-screen on iOS
+                (DESIGN §7.2 D9 — same bug the amount keypad exists to avoid).
+                Tapping the field remains a deliberate, expected keyboard open. */}
+            <input
+              id="inst-name"
+              value={name}
+              placeholder="e.g. Headphones"
+              onChange={(e) => setName(e.target.value)}
+              onFocus={panel.close}
+              className={rowInput}
+            />
+          </GroupRow>
+          <GroupRow label="Category" active={panel.active === 'category'} onClick={() => panel.toggle('category')}>
+            {selectedCategory ? (
+              <span className="flex min-w-0 items-center gap-1.5">
+                <CategoryIcon icon={selectedCategory.icon} color={selectedCategory.color} className="size-4 shrink-0" />
+                <span className="truncate">{categoryPath(selectedCategory, categories ?? [])}</span>
+              </span>
+            ) : (
+              <span className="text-muted-foreground">Choose</span>
+            )}
+          </GroupRow>
+        </GroupCard>
+      </Step>
+
+      {!installment && (
+        <Step
+          number={2}
+          title="Amount and schedule"
+          done={scheduleDone}
+          right={
+            <div role="radiogroup" aria-label="Amount is" className="inline-flex rounded-full bg-muted p-0.5 text-[11px]">
+              {(['total', 'per-period'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={amountMode === m}
+                  onClick={() => setAmountMode(m)}
+                  className={cn(
+                    'rounded-full px-2.5 py-0.5 transition-colors',
+                    amountMode === m ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground',
+                  )}
+                >
+                  {m === 'total' ? 'Total' : 'Per period'}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <GroupCard>
+            <button
+              type="button"
+              onClick={() => panel.toggle('amount')}
+              className={cn(
+                'flex w-full items-baseline justify-between gap-3 px-3.5 py-3 text-left transition-colors',
+                panel.active === 'amount' ? 'bg-primary/10' : 'active:bg-accent',
+              )}
+            >
+              <span className="text-sm text-muted-foreground">{amountMode === 'total' ? 'Total price' : 'Per period'}</span>
+              <span className={cn('truncate text-2xl font-semibold tabular-nums', !amount.expr && 'text-muted-foreground/50')}>
+                {amount.expr || '0.00'}
+              </span>
+            </button>
+            <div className="space-y-2 px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="inst-periods" className="text-sm text-muted-foreground">
+                  Months
+                </label>
+                <input
+                  id="inst-periods"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={totalPeriods}
+                  onChange={(e) => setTotalPeriods(e.target.value)}
+                  onFocus={panel.close}
+                  className={cn(boxedInput, 'w-16')}
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PERIOD_PRESETS.map((n) => (
                   <button
-                    key={m}
+                    key={n}
                     type="button"
-                    onClick={() => setAmountMode(m)}
+                    onClick={() => setTotalPeriods(String(n))}
+                    aria-pressed={periodsNum === n}
                     className={cn(
-                      'rounded-md px-2 py-1 transition-colors',
-                      amountMode === m ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
+                      'h-8 min-w-9 rounded-full px-2.5 text-sm tabular-nums transition-colors',
+                      periodsNum === n ? 'bg-primary/15 font-medium ring-1 ring-primary' : 'bg-muted text-muted-foreground',
                     )}
                   >
-                    {m === 'total' ? 'Total' : 'Per period'}
+                    {n}
                   </button>
                 ))}
               </div>
             </div>
-            <AmountField expr={amount.expr} active={panel.active === 'amount'} onActivate={() => panel.toggle('amount')} size="lg" />
-            {amount.value > 0 && periodsNum > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {amountMode === 'total'
-                  ? previewFinal === previewMonthly
-                    ? `${formatBaht(previewMonthly)} × ${periodsNum}`
-                    : `${formatBaht(previewMonthly)} × ${periodsNum - 1}, last period ${formatBaht(previewFinal)}`
-                  : `${formatBaht(previewTotal)} total`}
-              </p>
-            )}
-          </div>
-
-          <EntryRow
-            label="Billed to"
-            placeholder={!instrument.accountId && !instrument.cardId}
-            active={panel.active === 'instrument'}
-            onClick={() => panel.toggle('instrument')}
-            value={instrument.accountId || instrument.cardId ? instrumentLabel(instrument) : 'Select account or card'}
-          />
-        </>
+            <GroupRow label="Billed to" active={panel.active === 'instrument'} onClick={() => panel.toggle('instrument')}>
+              {hasInstrument ? <span className="truncate">{instrumentLabel(instrument)}</span> : <span className="text-muted-foreground">Choose</span>}
+            </GroupRow>
+            <GroupRow label="Starts" active={panel.active === 'start'} onClick={() => panel.toggle('start')}>
+              {dateRowLabel(startDate)}
+            </GroupRow>
+          </GroupCard>
+          {amount.value > 0 && periodsNum > 0 && (
+            <p className="px-1 text-xs text-muted-foreground tabular-nums">
+              ={' '}
+              {amountMode === 'total'
+                ? previewFinal === previewMonthly
+                  ? `${formatBaht(previewMonthly)} × ${periodsNum}`
+                  : `${formatBaht(previewMonthly)} × ${periodsNum - 1}, last period ${formatBaht(previewFinal)}`
+                : `${formatBaht(previewTotal)} total`}
+            </p>
+          )}
+        </Step>
       )}
 
-      <div className="space-y-1.5">
-        <Label>Responsible</Label>
+      <Step number={step(3)} title="Who pays" done>
         <PlanWhoBears members={members} selfId={self.id} value={whoBears} onChange={setWhoBears} referenceAmount={previewMonthly} />
         {splitChanged && (
           <div className="flex items-center justify-between rounded-lg border bg-muted/30 p-3">
             <div className="pr-3">
-              <Label htmlFor="inst-include-cleared" className="text-xs font-medium">
+              <label htmlFor="inst-include-cleared" className="text-xs font-medium">
                 Also update already-settled periods
-              </Label>
+              </label>
               <p className="text-[11px] text-muted-foreground">
                 Open &amp; future periods update automatically. Turn this on only if you want to rewrite past settled debts too.
               </p>
@@ -542,152 +718,65 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
             <Switch id="inst-include-cleared" checked={includeCleared} onCheckedChange={setIncludeCleared} />
           </div>
         )}
-      </div>
+      </Step>
 
-      <details open={hasSecondaryValues} className="space-y-3 rounded-lg border p-3">
-        <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none">
-          More options (interest, cash advance, note, purchase link)
-        </summary>
-        <div className="space-y-3 pt-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="inst-rate">Interest (% per month · for Debt ranking)</Label>
-            <Input id="inst-rate" type="number" inputMode="decimal" value={monthlyRate} onChange={(e) => setMonthlyRate(e.target.value)} onFocus={panel.close} />
-          </div>
-
+      <Step number={step(4)} title="Extras" optional>
+        <GroupCard>
+          <GroupRow label="Details" htmlFor="inst-details">
+            <input
+              id="inst-details"
+              value={details}
+              placeholder="Shown on every period"
+              onChange={(e) => setDetails(e.target.value)}
+              onFocus={panel.close}
+              className={rowInput}
+            />
+          </GroupRow>
+          <GroupRow label="Interest %/mo" htmlFor="inst-rate">
+            <span className="text-[11px] text-muted-foreground tabular-nums">{yearlyPct}%/yr</span>
+            <input
+              id="inst-rate"
+              type="number"
+              inputMode="decimal"
+              value={monthlyRate}
+              onChange={(e) => setMonthlyRate(e.target.value)}
+              onFocus={panel.close}
+              className={cn(boxedInput, 'w-20')}
+            />
+          </GroupRow>
           {!installment && !split && (
-            <div className="space-y-2 rounded-lg border bg-muted/20 p-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <Label htmlFor="inst-sep-interest" className="text-xs font-medium">
-                    Billed as a separate interest line
-                  </Label>
-                  <p className="text-[11px] text-muted-foreground">
-                    Turn on if the card prints interest on its own line. Leave off if bundled in the monthly amount.
-                  </p>
-                </div>
-                <Switch id="inst-sep-interest" checked={separateInterest} onCheckedChange={setSeparateInterest} />
+            <div className="flex min-h-11 items-center justify-between gap-3 px-3.5 py-2">
+              <div>
+                <label htmlFor="inst-sep-interest" className="text-sm">
+                  Billed as a separate interest line
+                </label>
+                <p className="text-[11px] text-muted-foreground">Leave off if it is bundled in the monthly amount</p>
               </div>
-              {separateInterest && (
-                <div className="space-y-1">
-                  <Label htmlFor="inst-interest" className="text-xs">Interest per period (฿)</Label>
-                  <Input
-                    id="inst-interest"
-                    type="number"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={interestTyped ?? (rateInterest > 0 ? String(rateInterest) : '')}
-                    onChange={(e) => setInterestTyped(e.target.value)}
-                    onFocus={panel.close}
-                  />
-                  {periodInterest > 0 && periodsNum > 0 && (
-                    <p className="text-[11px] text-muted-foreground">
-                      {(Math.round((Number(monthlyRate) || 0) * 12 * 100) / 100).toString()}%/yr · {formatBaht(periodInterest * periodsNum)} total interest ·{' '}
-                      {formatBaht(previewTotal + periodInterest * periodsNum)} with principal
-                    </p>
-                  )}
-                </div>
-              )}
+              <Switch id="inst-sep-interest" checked={separateInterest} onCheckedChange={setSeparateInterest} />
             </div>
           )}
-
-          <div className="flex items-center justify-between rounded-lg border p-2.5">
-            <div>
-              <Label htmlFor="inst-cash-advance" className="text-xs font-medium">Cash advance</Label>
-              <p className="text-[11px] text-muted-foreground">Floats to the top of the payoff ranking</p>
-            </div>
-            <Switch id="inst-cash-advance" checked={isCashAdvance} onCheckedChange={setIsCashAdvance} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="inst-note">Note (optional)</Label>
-            <Input id="inst-note" value={note} onChange={(e) => setNote(e.target.value)} onFocus={panel.close} />
-          </div>
-
-          <div className="space-y-2 rounded-lg border p-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <Label className="text-xs font-medium">Original purchase link</Label>
-              {sourceTransactionId ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 px-2 text-xs text-muted-foreground"
-                  onClick={() => {
-                    setSourceTransactionId(null)
-                    setPickingLink(false)
-                  }}
-                >
-                  Unlink
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 px-2 text-xs"
-                  onClick={() => setPickingLink((v) => !v)}
-                  disabled={!instrument.accountId && !instrument.cardId}
-                >
-                  {pickingLink ? 'Close' : 'Link purchase'}
-                </Button>
-              )}
-            </div>
-            {sourceTx ? (
-              <div className="space-y-1.5 rounded bg-muted/40 p-2">
-                <p className="font-medium text-foreground break-all">{sourceTx.description || sourceTx.note || '(no description)'}</p>
-                <p className="text-muted-foreground">
-                  {dateRowLabel(sourceTx.date)} · {formatBaht(sourceTx.amount)}
-                  {sourceTx.deleted_at ? ' · replaced by this plan' : ' · still active in Records'}
-                </p>
-                {(sourceTx.description || sourceTx.note) && name !== (sourceTx.description || sourceTx.note) && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => setName((sourceTx.description || sourceTx.note || '').trim())}
-                  >
-                    Use original name
-                  </Button>
-                )}
-                {installment && sourceTransactionId !== installment.source_transaction_id && !sourceTx.deleted_at && (
-                  <div className="flex items-center justify-between border-t pt-1.5">
-                    <span className="text-[11px] text-muted-foreground">Remove original purchase from Records on save</span>
-                    <Switch checked={removeLinkedOnSave} onCheckedChange={setRemoveLinkedOnSave} />
-                  </div>
-                )}
-              </div>
-            ) : sourceTransactionId ? (
-              <p className="text-muted-foreground">Loading linked purchase…</p>
-            ) : pickingLink ? (
-              <div className="max-h-40 space-y-1 overflow-auto">
-                {(linkCandidates ?? []).length === 0 ? (
-                  <p className="text-muted-foreground">No recent expenses found on this card/account around {dateRowLabel(startDate)}.</p>
-                ) : (
-                  (linkCandidates ?? []).map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className="flex w-full items-center justify-between gap-2 rounded border px-2 py-1.5 text-left hover:bg-muted/50"
-                      onClick={() => {
-                        setSourceTransactionId(c.id)
-                        setPickingLink(false)
-                      }}
-                    >
-                      <span className="min-w-0 flex-1 truncate text-foreground">{c.description || c.note || '(no description)'}</span>
-                      <span className="shrink-0 font-mono text-muted-foreground">
-                        {dateRowLabel(c.date)} · {formatBaht(c.amount)}
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
-            ) : (
-              <p className="text-muted-foreground">Link to the original purchase if this plan was converted from a full charge.</p>
-            )}
-          </div>
-        </div>
-      </details>
+          {!installment && !split && separateInterest && (
+            <GroupRow label="Interest per period (฿)" htmlFor="inst-interest">
+              <input
+                id="inst-interest"
+                type="number"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={interestTyped ?? (rateInterest > 0 ? String(rateInterest) : '')}
+                onChange={(e) => setInterestTyped(e.target.value)}
+                onFocus={panel.close}
+                className={cn(boxedInput, 'w-24')}
+              />
+            </GroupRow>
+          )}
+        </GroupCard>
+        <p className="px-1 text-[11px] text-muted-foreground">
+          Interest ranks the plan on the Debt page.
+          {!installment && separateInterest && periodInterest > 0 && periodsNum > 0
+            ? ` ${formatBaht(periodInterest * periodsNum)} interest in all · ${formatBaht(previewTotal + periodInterest * periodsNum)} with principal.`
+            : ''}
+        </p>
+      </Step>
     </EntryPage>
     {confirmingDelete && (
       <ConfirmDialog

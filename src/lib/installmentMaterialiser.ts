@@ -46,6 +46,86 @@ export function parsePeriodSourceKey(
   return Number.isFinite(periodNo) ? { installmentId, periodNo, interest: part === 'interest' } : null
 }
 
+/** What every posted period of a plan carries as its Details: the plan's own Details, or nothing. */
+export function periodDescription(note: string | null): string {
+  return note?.trim() ?? ''
+}
+
+/**
+ * The rows still to post for one plan: each period not in `postedKeys`, and
+ * its interest line (0036) when the plan has one. Pure, so the shape of a
+ * posted period is testable without a database.
+ */
+export function buildPeriodRows(
+  householdId: string,
+  inst: Pick<
+    Installment,
+    'id' | 'category_id' | 'start_date' | 'total_periods' | 'monthly_amount' | 'final_amount' | 'period_interest' | 'owner_id' | 'card_id' | 'account_id' | 'note'
+  >,
+  postedKeys: ReadonlySet<string>,
+): Record<string, unknown>[] {
+  const cardBilled = Boolean(inst.card_id)
+  // The plan's Details go on every row it posts, interest lines included, so
+  // the ledger shows them beside the period. Editing them on the plan rewrites
+  // the posted rows too (useUpdateInstallment). Every row in a batch carries
+  // the key, so PostgREST never sends a null for a NOT NULL column.
+  const description = periodDescription(inst.note)
+  const rows: Record<string, unknown>[] = []
+  for (let n = 1; n <= inst.total_periods; n++) {
+    // The card's interest line for the period (0036), as its own row so the
+    // ledger reads like the statement. Checked on its own key: a plan made
+    // before 0036 never posted one, and a period posted already keeps its own.
+    const interestKey = interestSourceKey(inst.id, n)
+    if (inst.period_interest && !postedKeys.has(interestKey)) {
+      rows.push({
+        household_id: householdId,
+        date: periodDate(inst.start_date, n),
+        kind: 'expense',
+        category_id: inst.category_id,
+        category_kind: 'expense',
+        note: null,
+        description,
+        amount: inst.period_interest,
+        owner_id: inst.owner_id,
+        from_card_id: cardBilled ? inst.card_id : null,
+        from_account_id: cardBilled ? null : inst.account_id,
+        source: 'installment',
+        source_key: interestKey,
+        confirmed: true,
+      })
+    }
+
+    const sourceKey = periodSourceKey(inst.id, n)
+    if (postedKeys.has(sourceKey)) continue
+
+    rows.push({
+      household_id: householdId,
+      date: periodDate(inst.start_date, n),
+      kind: 'expense',
+      category_id: inst.category_id,
+      category_kind: 'expense',
+      // No note. ADR-0016: the label is composed at render time from the
+      // plan and this row's source_key, so writing it here would put a
+      // stale copy of the plan's name in a column the user also types
+      // into — which is precisely what made a rename need propagating.
+      // `note` now belongs to the user alone.
+      note: null,
+      description,
+      amount: n === inst.total_periods && inst.final_amount != null ? inst.final_amount : inst.monthly_amount,
+      owner_id: inst.owner_id,
+      from_card_id: cardBilled ? inst.card_id : null,
+      from_account_id: cardBilled ? null : inst.account_id,
+      source: 'installment',
+      source_key: sourceKey,
+      // Posted, not settled — these are scheduled charges the user already
+      // committed to, so they don't need a second review tap. The paid
+      // checkbox is what tracks settlement.
+      confirmed: true,
+    })
+  }
+  return rows
+}
+
 export async function materialiseInstallmentsDue(
   householdId: string,
   installments: Installment[],
@@ -86,61 +166,7 @@ export async function materialiseInstallmentsDue(
       continue
     }
 
-    const rows: Record<string, unknown>[] = []
-    for (let n = 1; n <= inst.total_periods; n++) {
-      // The card's interest line for the period (0036), as its own row so the
-      // ledger reads like the statement. Checked on its own key: a plan made
-      // before 0036 never posted one, and a period posted already keeps its own.
-      const interestKey = interestSourceKey(inst.id, n)
-      if (inst.period_interest && !postedSet.has(interestKey)) {
-        rows.push({
-          household_id: householdId,
-          date: periodDate(inst.start_date, n),
-          kind: 'expense',
-          category_id: inst.category_id,
-          category_kind: 'expense',
-          note: null,
-          amount: inst.period_interest,
-          owner_id: inst.owner_id,
-          from_card_id: cardBilled ? inst.card_id : null,
-          from_account_id: cardBilled ? null : inst.account_id,
-          source: 'installment',
-          source_key: interestKey,
-          confirmed: true,
-        })
-      }
-
-      const sourceKey = periodSourceKey(inst.id, n)
-      if (postedSet.has(sourceKey)) continue
-
-      rows.push({
-        household_id: householdId,
-        date: periodDate(inst.start_date, n),
-        kind: 'expense',
-        category_id: inst.category_id,
-        category_kind: 'expense',
-        // note, not description: note is the ledger's primary label (0020).
-        // No description key here — every row in this batch omits it
-        // uniformly, so PostgREST leaves the column to its NOT NULL default
-        // rather than sending an explicit null.
-        // No note. ADR-0016: the label is composed at render time from the
-        // plan and this row's source_key, so writing it here would put a
-        // stale copy of the plan's name in a column the user also types
-        // into — which is precisely what made a rename need propagating.
-        // `note` now belongs to the user alone.
-        note: null,
-        amount: n === inst.total_periods && inst.final_amount != null ? inst.final_amount : inst.monthly_amount,
-        owner_id: inst.owner_id,
-        from_card_id: cardBilled ? inst.card_id : null,
-        from_account_id: cardBilled ? null : inst.account_id,
-        source: 'installment',
-        source_key: sourceKey,
-        // Posted, not settled — these are scheduled charges the user already
-        // committed to, so they don't need a second review tap. The paid
-        // checkbox is what tracks settlement.
-        confirmed: true,
-      })
-    }
+    const rows = buildPeriodRows(householdId, inst, postedSet)
 
     if (rows.length === 0) continue
 

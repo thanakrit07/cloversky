@@ -111,7 +111,6 @@ describe('validateInstallmentRow', () => {
     category: 'Electronics',
     instrument: 'Card •• 1234',
     annualInterestRate: '',
-    isCashAdvance: '',
     owner: '',
     note: '',
     status: '',

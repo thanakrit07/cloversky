@@ -173,13 +173,12 @@ describe('buildPlan — consequences', () => {
           'category',
           'instrument',
           'annualInterestRate',
-          'isCashAdvance',
           'owner',
           'note',
           'status',
           'periodsPaid',
         ],
-        [['Laptop', '15/01/2026', '10', '1500', '', 'Electronics', 'Card •• 1234', '', '', '', '', '', '']],
+        [['Laptop', '15/01/2026', '10', '1500', '', 'Electronics', 'Card •• 1234', '', '', '', '', '']],
       ),
     }
     const plan = buildPlan(files, emptyRowEdits(), ctx, 'dmy', '2026-01-10')

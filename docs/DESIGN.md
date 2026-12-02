@@ -312,7 +312,7 @@ Notes:
 
 * A transfer never has a category. Income and expense always do, and `category_kind` is kept in sync by the composite foreign key — it cannot drift.
 * `unique (recurring_rule_id, occurrence_date)` is what makes recurrence generation safe to run from several devices at once. It ignores NULLs, which is correct here: manual rows have both columns null and are never deduplicated.
-* Cash advances are modelled as `transfer` from the card to a bank/cash account. The debt itself is an `installments` row (§4.5) with `is_cash_advance = true`.
+* Cash advances are modelled as `transfer` from the card to a bank/cash account. The debt itself is an `installments` row (§4.5); its `annual_interest_rate` is what ranks it (§6.4). (`is_cash_advance` was dropped in 0038: nothing read it.)
 
 ### 4.3a Receipts (D22 — v4.2)
 
@@ -477,7 +477,6 @@ create table installments (
   card_id         uuid references cards(id),
   account_id      uuid references accounts(id),
   annual_interest_rate numeric(6,3) not null default 0,  -- % per year, normalised (§6.4)
-  is_cash_advance boolean not null default false,
   owner_id        uuid references household_members(id),
   note            text,
   status          installment_status not null default 'active',

@@ -329,7 +329,6 @@ export function validateInstallmentRow(
   const categoryName = checkExpenseCategoryRef(rowCtx, raw, 'category', ctx)
   const instrumentName = checkInstrumentRef(rowCtx, raw, 'instrument', 'Account or card', ctx)
   const annualInterestRate = optionalNumber(rowCtx, raw, 'annualInterestRate', 'Annual interest rate', 0)
-  const isCashAdvance = parseBool(raw.isCashAdvance ?? '', false)
   const ownerName = checkOwnerRef(rowCtx, raw, 'owner', ctx)
   const note = optionalText(raw, 'note')
   const status = optionalEnum(rowCtx, raw, 'status', 'Status', ['active', 'done', 'cancelled'] as const, 'active')
@@ -359,7 +358,6 @@ export function validateInstallmentRow(
       categoryName,
       instrumentName,
       annualInterestRate,
-      isCashAdvance,
       ownerName,
       note,
       status,

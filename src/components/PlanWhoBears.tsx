@@ -37,7 +37,9 @@ type Mode = 'you' | 'split' | 'custom' | string // string = a specific other mem
 // where it would have had nowhere to write.
 export function PlanWhoBears({ members, selfId, value, onChange, referenceAmount }: Props) {
   const others = members.filter((m) => m.id !== selfId)
-  const mode: Mode = value.split ? 'custom' : value.ownerId === null ? 'split' : value.ownerId
+  // The current member's chip is keyed 'you', not by their id, so an owner_id
+  // that is self has to map back to 'you' or that chip never shows as chosen.
+  const mode: Mode = value.split ? 'custom' : value.ownerId === null ? 'split' : value.ownerId === selfId ? 'you' : value.ownerId
 
   // Custom's inputs are amounts against referenceAmount, converted to ratio
   // on change — typing "60" against a ฿100 reference sets that member's

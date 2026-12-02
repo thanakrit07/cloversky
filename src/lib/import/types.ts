@@ -84,7 +84,6 @@ export interface PlannedInstallment {
   categoryName: string
   instrumentName: string
   annualInterestRate: number
-  isCashAdvance: boolean
   ownerName: string | null
   note: string | null
   status: 'active' | 'done' | 'cancelled'

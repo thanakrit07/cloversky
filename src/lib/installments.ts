@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { addDays } from './finance/billingCycle'
-import { parsePeriodSourceKey, periodSourceKey } from './installmentMaterialiser'
+import { parsePeriodSourceKey, periodDescription, periodSourceKey } from './installmentMaterialiser'
 import { supabase } from './supabase'
 import type { LabelledPlan } from './installmentLabel'
 import { applyRatioSplit, computeShareRows, type RatioSplit } from './transactionShares'
@@ -24,7 +23,6 @@ export interface Installment {
   annual_interest_rate: number
   /** The card's interest line each period, posted as its own row (0036); null = monthly_amount is everything. */
   period_interest: number | null
-  is_cash_advance: boolean
   owner_id: string | null
   note: string | null
   status: InstallmentStatus
@@ -44,66 +42,7 @@ export interface InstallmentPayment {
 }
 
 const INSTALLMENT_COLUMNS =
-  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, is_cash_advance, owner_id, note, status, split, period_interest, source_transaction_id'
-
-export interface LinkedPurchase {
-  id: string
-  date: string
-  amount: number
-  description: string
-  note: string | null
-  deleted_at: string | null
-}
-
-/** Reads the original purchase from the base table so it stays visible even after being soft-deleted. */
-export function useSourceTransaction(householdId: string, transactionId: string | null | undefined) {
-  return useQuery({
-    queryKey: ['source_transaction', householdId, transactionId],
-    enabled: Boolean(householdId && transactionId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('transactions')
-        .select('id, date, amount, description, note, deleted_at')
-        .eq('household_id', householdId)
-        .eq('id', transactionId!)
-        .maybeSingle()
-      if (error) throw error
-      return data as LinkedPurchase | null
-    },
-  })
-}
-
-/** Recent non-installment expenses on the same card/account around `startDate` that can be linked as the plan's original purchase. */
-export function useLinkablePurchases(
-  householdId: string,
-  instrument: { accountId: string | null; cardId: string | null },
-  startDate: string,
-  enabled: boolean,
-) {
-  return useQuery({
-    queryKey: ['linkable_purchases', householdId, instrument.accountId, instrument.cardId, startDate],
-    enabled: Boolean(enabled && householdId && startDate && (instrument.accountId || instrument.cardId)),
-    queryFn: async () => {
-      const from = addDays(startDate, -90)
-      const to = addDays(startDate, 14)
-      let q = supabase
-        .from('v_transactions')
-        .select('id, date, amount, description, note, deleted_at')
-        .eq('household_id', householdId)
-        .eq('kind', 'expense')
-        .neq('source', 'installment')
-        .gte('date', from)
-        .lte('date', to)
-        .order('date', { ascending: false })
-        .limit(40)
-      if (instrument.cardId) q = q.eq('from_card_id', instrument.cardId)
-      else if (instrument.accountId) q = q.eq('from_account_id', instrument.accountId)
-      const { data, error } = await q
-      if (error) throw error
-      return (data ?? []) as LinkedPurchase[]
-    },
-  })
-}
+  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, owner_id, note, status, split, period_interest, source_transaction_id'
 
 export function useInstallments(householdId: string) {
   return useQuery({
@@ -256,6 +195,8 @@ export function useCreateInstallment(householdId: string) {
 
 export interface InstallmentPropagateOptions {
   categoryChanged: boolean
+  /** The plan's Details (`note`) changed: rewrite `description` on every posted period, interest lines included. */
+  detailsChanged: boolean
   splitChanged: boolean
   /** When false (default), settled/cleared periods keep their original Split so old debts do not drift. */
   includeCleared: boolean
@@ -265,8 +206,9 @@ export interface InstallmentPropagateOptions {
 
 /**
  * Saves an edit to the plan row and optionally propagates Category (to all posted
- * principal periods) and Responsible/Split (to open/future periods, or all periods
- * when `includeCleared` is checked).
+ * principal periods), Details (to every posted period's description) and
+ * Responsible/Split (to open/future periods, or all periods when `includeCleared`
+ * is checked).
  */
 export function useUpdateInstallment(householdId: string) {
   const queryClient = useQueryClient()
@@ -279,16 +221,17 @@ export function useUpdateInstallment(householdId: string) {
       id: string
       input: Partial<InstallmentInput>
       propagate?: InstallmentPropagateOptions
-    }): Promise<{ categoryUpdated: number; splitUpdated: number; skippedCleared: number }> => {
+    }): Promise<{ categoryUpdated: number; detailsUpdated: number; splitUpdated: number; skippedCleared: number }> => {
       const { error } = await supabase.from('installments').update(input).eq('id', id)
       if (error) throw error
 
       let categoryUpdated = 0
+      let detailsUpdated = 0
       let splitUpdated = 0
       let skippedCleared = 0
 
-      if (!propagate || (!propagate.categoryChanged && !propagate.splitChanged)) {
-        return { categoryUpdated, splitUpdated, skippedCleared }
+      if (!propagate || (!propagate.categoryChanged && !propagate.detailsChanged && !propagate.splitChanged)) {
+        return { categoryUpdated, detailsUpdated, splitUpdated, skippedCleared }
       }
 
       const { data: postedRows, error: fetchErr } = await supabase
@@ -299,7 +242,7 @@ export function useUpdateInstallment(householdId: string) {
       if (fetchErr) throw fetchErr
 
       const periods = (postedRows ?? []) as { id: string; amount: number; source_key: string | null }[]
-      if (periods.length === 0) return { categoryUpdated, splitUpdated, skippedCleared }
+      if (periods.length === 0) return { categoryUpdated, detailsUpdated, splitUpdated, skippedCleared }
 
       // 1. Category propagates safely to all posted principal periods (interest rows stay Card interest).
       if (propagate.categoryChanged && input.category_id) {
@@ -319,7 +262,18 @@ export function useUpdateInstallment(householdId: string) {
         }
       }
 
-      // 2. Responsible / Split propagates to open/future periods by default (or all when includeCleared is true).
+      // 2. Details are a label, not money: every posted row follows, settled or
+      //    not, interest lines included — the same text the materialiser writes.
+      if (propagate.detailsChanged) {
+        const { error: descErr } = await supabase
+          .from('transactions')
+          .update({ description: periodDescription(input.note ?? null) })
+          .in('id', periods.map((r) => r.id))
+        if (descErr) throw descErr
+        detailsUpdated = periods.length
+      }
+
+      // 3. Responsible / Split propagates to open/future periods by default (or all when includeCleared is true).
       if (propagate.splitChanged) {
         const allIds = periods.map((r) => r.id)
         const { data: existingShares, error: shareFetchErr } = await supabase
@@ -376,7 +330,7 @@ export function useUpdateInstallment(householdId: string) {
         }
       }
 
-      return { categoryUpdated, splitUpdated, skippedCleared }
+      return { categoryUpdated, detailsUpdated, splitUpdated, skippedCleared }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['installments', householdId] })

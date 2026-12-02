@@ -293,16 +293,6 @@ export const INSTALLMENT_FIELDS: FieldSpec[] = [
     type: 'number',
   },
   {
-    key: 'isCashAdvance',
-    column: 'Cash advance',
-    label: 'Cash advance',
-    description: 'yes/no — whether this is a cash-advance plan.',
-    required: false,
-    aliases: ['cash advance', 'is cash advance'],
-    example: '',
-    type: 'bool',
-  },
-  {
     key: 'owner',
     column: 'Owner',
     label: 'Owner',

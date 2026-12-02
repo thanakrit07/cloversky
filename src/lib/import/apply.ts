@@ -234,7 +234,6 @@ export async function applyPlan(householdId: string, plan: ImportPlan, onProgres
               card_id: cardId,
               account_id: accountId,
               annual_interest_rate: inst.annualInterestRate,
-              is_cash_advance: inst.isCashAdvance,
               owner_id: inst.ownerName ? requireId(maps.memberId, normalizeName(inst.ownerName), 'Owner') : null,
               note: inst.note,
               status: inst.status,
