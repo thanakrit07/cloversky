@@ -101,3 +101,29 @@ describe('splitBundledInterest', () => {
     expect(splitBundledInterest(6000, 900, 6)).toBeNull()
   })
 })
+
+describe('reducingBalanceFit', () => {
+  // Invented: 6,000 over 6 periods at 1.32% a month on the falling balance. Period 1 ran 11 days
+  // from the conversion: 967.50 principal (the schedule's) + 28.64 interest (6,000 × 15.84% × 11/365).
+  it('reads the quoted rate from period 1 and estimates the interest the plan costs', async () => {
+    const { reducingBalanceFit } = await import('./debt')
+    // 28.64 now, then a month's interest on each later balance: 66.43 + 53.49 + 40.38 + 27.10 + 13.64.
+    expect(reducingBalanceFit(6000, 967.5, 28.64, 6)).toEqual({ monthlyPct: 1.32, totalInterest: 229.68 })
+    // A whole first month is a whole number of days too.
+    expect(reducingBalanceFit(6000, 967.5, 78.12, 6)).toEqual({ monthlyPct: 1.32, totalInterest: 279.16 }) // 30 days
+  })
+  it('does not take an equal-principal plan, or interest that is no whole number of days, for one', async () => {
+    const { reducingBalanceFit } = await import('./debt')
+    expect(reducingBalanceFit(6000, 1000, 28.64, 6)).toBeNull() // flat: principal is a sixth of the price
+    expect(reducingBalanceFit(240, 40, 2.4, 6)).toBeNull()
+    expect(reducingBalanceFit(6000, 967.5, 30, 6)).toBeNull() // between 11 and 12 days: someone else's
+    expect(reducingBalanceFit(6000, 968.4, 28.64, 6)).toBeNull() // principal off any quoted rate
+    expect(reducingBalanceFit(6000, 967.5, 0, 6)).toBeNull()
+  })
+  it('checks a later period against the schedule', async () => {
+    const { reducingBalancePeriodFits } = await import('./debt')
+    expect(reducingBalancePeriodFits(6000, 1.32, 6, 2, 980.28, 65.52)).toBe(true) // 30 days on 5,032.50
+    expect(reducingBalancePeriodFits(6000, 1.32, 6, 2, 980.28, 60)).toBe(false)
+    expect(reducingBalancePeriodFits(6000, 1.32, 6, 3, 980.28, 65.52)).toBe(false)
+  })
+})

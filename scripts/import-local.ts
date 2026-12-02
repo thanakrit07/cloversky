@@ -155,6 +155,7 @@ interface InstallmentRow {
   monthly_amount: number
   final_amount: number | null
   period_interest: number | null
+  annual_interest_rate: number
 }
 
 interface CounterpartyDbUpsert {
@@ -237,7 +238,7 @@ async function main() {
       supabase.from('household_members').select('id, display_name').eq('household_id', householdId),
       supabase
         .from('v_installments')
-        .select('id, name, card_id, account_id, total_periods, start_date, monthly_amount, final_amount, period_interest')
+        .select('id, name, card_id, account_id, total_periods, start_date, monthly_amount, final_amount, period_interest, annual_interest_rate')
         .eq('household_id', householdId)
         .eq('status', 'active'),
       supabase
@@ -267,6 +268,7 @@ async function main() {
       monthly: Number(p.monthly_amount),
       final: p.final_amount != null ? Number(p.final_amount) : null,
       interest: p.period_interest != null ? Number(p.period_interest) : null,
+      rate: Number(p.annual_interest_rate),
     }))
     .filter((p) => p.instrument !== '')
 

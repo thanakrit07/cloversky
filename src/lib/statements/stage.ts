@@ -4,6 +4,7 @@
 // which of its accounts) are the part that moves into `counterparties`
 // (ADR-0020) once the review screen can fill them in.
 import { periodDate } from '../finance/billingCycle'
+import { reducingBalanceFit, reducingBalancePeriodFits } from '../finance/debt'
 import { formatBaht } from '../format'
 import { normalizeStatementText } from './normalize'
 import type { ParseResult, StatementLine } from './types'
@@ -58,6 +59,8 @@ export interface PlanRef {
   final?: number | null
   /** The interest line it posts beside each period (0036); null when monthly is the whole charge. */
   interest?: number | null
+  /** % a year; for a plan on the falling balance, the rate its later periods are checked against. */
+  rate?: number
   name?: string
 }
 
@@ -354,6 +357,38 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
     })
   }
 
+  // A card that charges on the falling balance prints a period's interest with
+  // no period marker ("INSTALLMENT INTEREST"). Only the figures can say whose it
+  // is, so it goes to a period posted the same day only when exactly one fits:
+  // period 1 of a converted purchase whose price, principal and this interest
+  // fit a falling-balance plan (reducingBalanceFit), or a later period that this
+  // interest brings to exactly what its plan posts, or that is its plan's
+  // schedule at the plan's rate. Anything else stays its own line.
+  for (const { instrument, result } of files) {
+    const lines = result.lines.filter((l) => !dropped.has(l))
+    for (const l of lines) {
+      if (l.installment || !l.isInterest || l.direction !== 'debit') continue
+      const fits = lines.filter((p) => {
+        if (!p.installment || p.isInterest || p.direction !== 'debit' || interestOf.has(p)) return false
+        if ((p.postedDate ?? p.date) !== (l.postedDate ?? l.date)) return false
+        const { k, total } = p.installment
+        const from = convertedFromLine.get(p)
+        if (k === 1 && from && reducingBalanceFit(from.amount, p.amount, l.amount, total)) return true
+        const charged = Math.round((p.amount + l.amount) * 100) / 100
+        return ctx.plans.some((plan) => {
+          if (plan.instrument !== instrument || plan.total !== total || days(periodDate(plan.startDate, k), p.postedDate ?? p.date) > PLAN_WINDOW_DAYS) return false
+          if (postsFor(plan, k, total) === charged) return true
+          // A plan on the falling balance posts an average; its schedule says what the card charges.
+          const price = plan.monthly == null ? 0 : plan.monthly * (total - 1) + (plan.final ?? plan.monthly)
+          return !!plan.rate && reducingBalancePeriodFits(price, plan.rate / 12, total, k, p.amount, l.amount)
+        })
+      })
+      if (fits.length !== 1) continue
+      interestOf.set(fits[0], l.amount)
+      pairedInterest.add(l)
+    }
+  }
+
   const periodLines = files.flatMap(({ instrument, result }) =>
     result.lines.filter((l) => l.installment && !l.isInterest && !dropped.has(l)).map((l) => ({ l, instrument })),
   )
@@ -425,6 +460,7 @@ export function stageStatements(files: StageInput[], ctx: StageContext): { rows:
         continue
       }
       if (l.isInterest) {
+        if (pairedInterest.has(l)) continue // rides along with its period
         rows.push({ ...base, kind: 'expense', category: 'Card interest', from: instrument, to: '', needsPlan: false, installment: null })
         continue
       }

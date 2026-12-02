@@ -366,6 +366,48 @@ describe('making a plan from an installment line', () => {
       },
     })
   })
+  // A card that charges on the falling balance prints period 1's interest with no period marker.
+  // Invented: 6,000 at 1.32% a month over 6 periods; period 1 ran 11 days → 967.50 principal + 28.64 interest.
+  const reducing = (interest: string, extra: string[] = []) =>
+    parseUob(
+      [
+        '20 OCT 20 OCT DEMO GADGET SHOP 6,000.00',
+        '12 NOV 12 NOV CR ADJ - DEMO GADGET 6,000.00 CR',
+        `12 NOV 12 NOV INSTALLMENT INTEREST ${interest}`,
+        '12 NOV 12 NOV IPP CONVERSION EFR 01/06 967.50 967.50',
+        ...extra,
+      ],
+      '2026-11-20',
+    )!
+  it('pairs an unmarked interest line with the converted purchase whose period 1 it fits', () => {
+    const { rows } = stageStatements([{ instrument: 'Card A', result: reducing('28.64') }], ctx())
+    expect(rows).toEqual([expect.objectContaining({ amount: 967.5, periodInterest: 28.64, convertedFrom: expect.objectContaining({ amount: 6000 }) })])
+  })
+  it('leaves an unmarked interest line on its own when it fits no period 1', () => {
+    const { rows } = stageStatements([{ instrument: 'Card A', result: reducing('45.00') }], ctx())
+    expect(rows.map((r) => [r.category, r.periodInterest ?? 0])).toEqual([
+      ['Card interest', 0],
+      ['Other', 0],
+    ])
+  })
+  it("in a later month, pairs an unmarked interest line with the period its plan's schedule says it is, and offers the card's figures", () => {
+    const later = parseUob(
+      [
+        '12 DEC 12 DEC INSTALLMENT INTEREST 65.52',
+        '12 DEC 12 DEC IPP CONVERSION EFR 02/06 980.28 980.28',
+        '12 DEC 12 DEC DEMO SOFA PRIN 02/06 500.00',
+      ],
+      '2026-12-20',
+    )!
+    // The plan made from period 1: a sixth of the price as principal, the estimated interest spread evenly, 15.84% a year.
+    const plan = { id: 'plan-1', instrument: 'Card A', total: 6, startDate: '2026-11-12', monthly: 1000, final: null, interest: 38.28, rate: 15.84, name: 'DEMO GADGET SHOP' }
+    const { rows, issues } = stageStatements([{ instrument: 'Card A', result: later }], ctx({ plans: [plan] }))
+    expect(issues).toEqual([])
+    expect(rows.map((r) => [r.text, r.overridesPlan ?? null, r.periodInterest ?? 0])).toEqual([
+      ['IPP CONVERSION EFR 02/06 980.28', 'plan-1', 65.52], // 30 days of interest on 5,032.50
+      ['DEMO SOFA PRIN 02/06', null, 0],
+    ])
+  })
   it('gives a line to the purchase it totals exactly, before a nearer-in-file purchase can take it', () => {
     const parsed = parseUob(
       [

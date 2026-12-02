@@ -10,6 +10,7 @@ import { useAccounts } from '@/lib/accounts'
 import { useCards } from '@/lib/cards'
 import { useCategories } from '@/lib/categories'
 import { addDays } from '@/lib/finance/billingCycle'
+import { reducingBalanceFit } from '@/lib/finance/debt'
 import { formatBaht } from '@/lib/format'
 import { useHousehold } from '@/lib/HouseholdContext'
 import type { EntryPrefill } from '@/lib/entryPrefill'
@@ -151,7 +152,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
     () =>
       (installments ?? []).flatMap((i) => {
         const instrument = (cards ?? []).find((c) => c.id === i.card_id)?.name ?? (accounts ?? []).find((a) => a.id === i.account_id)?.name
-        return instrument ? [{ id: i.id, instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, name: i.name }] : []
+        return instrument ? [{ id: i.id, instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, rate: i.annual_interest_rate, name: i.name }] : []
       }),
     [installments, cards, accounts],
   )
@@ -205,16 +206,24 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       ? (liveCategories.find((c) => c.kind === 'expense' && c.name === r.convertedFrom!.category)?.id ?? null)
       : null
     const statementName = withoutPeriodMarker(r.description)
+    // Period 1 of a purchase charged on the falling balance: the price is the principal, and the
+    // plan carries the interest the card will charge, spread evenly; each statement then sets its
+    // period to the card's figures (DESIGN §6.4, ADR-0024).
+    const reducing =
+      r.convertedFrom && r.installment?.k === 1 && r.periodInterest
+        ? reducingBalanceFit(r.convertedFrom.amount, r.amount, r.periodInterest, r.installment.total)
+        : null
     return {
       name: r.convertedFrom ? r.convertedFrom.text : statementName,
       kind: 'expense',
       categoryId: categoryOverride.get(r.line) ?? convertedCatId ?? r.categoryId,
-      amount: totalOf(r),
+      amount: reducing ? Math.round((r.convertedFrom!.amount + reducing.totalInterest) * 100) / 100 : totalOf(r),
       ownerId: who === SHARED ? null : who,
       from: { accountId: r.fromAccountId, cardId: r.fromCardId },
       date: startOf(r),
       periods: r.installment?.total,
-      periodInterest: r.periodInterest ?? undefined,
+      periodInterest: reducing ? undefined : (r.periodInterest ?? undefined),
+      monthlyRate: reducing?.monthlyPct,
       originalPrincipal: r.convertedFrom && r.convertedFrom.amount > 0 ? r.convertedFrom.amount : undefined,
       note: r.convertedFrom
         ? [

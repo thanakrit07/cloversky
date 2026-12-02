@@ -138,6 +138,83 @@ export function splitBundledInterest(
   return { monthly: monthly / 100, final: (cents - monthly * (periods - 1)) / 100, interest: interest / 100 }
 }
 
+const satang = (x: number) => Math.round(x * 100) / 100
+
+/** The principal schedule of a fixed payment at monthly rate r: each period's principal and the balance it is paid off. */
+function amortize(price: number, r: number, periods: number): { principal: number; balance: number }[] {
+  const payment = (price * r) / (1 - (1 + r) ** -periods)
+  const out: { principal: number; balance: number }[] = []
+  let balance = price
+  for (let k = 0; k < periods; k++) {
+    const principal = payment - balance * r
+    out.push({ principal, balance })
+    balance -= principal
+  }
+  return out
+}
+
+/** Whether `interest` is the balance's interest for a whole number of days (actual/365) at monthly rate r. */
+function isDaysOfInterest(balance: number, r: number, interest: number): boolean {
+  const perDay = (balance * r * 12) / 365
+  const days = Math.round(interest / perDay)
+  return days >= 1 && days <= 31 && Math.abs(satang(perDay * days) - interest) <= 0.01
+}
+
+/**
+ * A card plan on the falling balance (DESIGN §6.4): principal follows a fixed
+ * payment at a monthly rate the bank quotes to 0.01%, and each period's interest
+ * is the balance's interest for the days the period ran (actual/365), so period 1,
+ * which starts on the conversion day, is short. Given the price and period 1's
+ * principal and interest: the monthly rate and the interest the plan will cost.
+ * Null unless the principal fits a quoted rate to 5 satang and the interest a
+ * whole number of days to the satang: anything else is a different plan and
+ * nothing is assumed about it. Later periods' interest is estimated at a month each.
+ */
+export function reducingBalanceFit(
+  price: number,
+  firstPrincipal: number,
+  firstInterest: number,
+  periods: number,
+): { monthlyPct: number; totalInterest: number } | null {
+  if (!(price > 0) || !(firstPrincipal > 0) || !(firstInterest > 0) || !(periods > 1)) return null
+  if (firstPrincipal >= price / periods) return null // equal principal or more: not this shape
+  // Period 1's principal falls as the rate rises: find the rate, then the quoted rate nearest it.
+  let lo = 0
+  let hi = 0.1
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2
+    if (amortize(price, mid, periods)[0].principal > firstPrincipal) lo = mid
+    else hi = mid
+  }
+  const monthlyPct = Math.round(((lo + hi) / 2) * 10000) / 100
+  const r = monthlyPct / 100
+  if (!(r > 0)) return null
+  const schedule = amortize(price, r, periods)
+  if (Math.abs(schedule[0].principal - firstPrincipal) > 0.05) return null
+  if (!isDaysOfInterest(price, r, firstInterest)) return null
+  const later = schedule.slice(1).reduce((s, p) => s + satang(p.balance * r), 0)
+  return { monthlyPct, totalInterest: satang(firstInterest + later) }
+}
+
+/**
+ * Whether a later period of a falling-balance plan is the card's: its principal is
+ * the schedule's period k (to 10 satang, for the bank's rounding along the way) and
+ * its interest a whole number of days on the balance before it.
+ */
+export function reducingBalancePeriodFits(
+  price: number,
+  monthlyPct: number,
+  periods: number,
+  k: number,
+  principal: number,
+  interest: number,
+): boolean {
+  const r = monthlyPct / 100
+  if (!(price > 0) || !(r > 0) || k < 1 || k > periods) return false
+  const p = amortize(price, r, periods)[k - 1]
+  return Math.abs(p.principal - principal) <= 0.1 && isDaysOfInterest(p.balance, r, interest)
+}
+
 export interface DebtMonth {
   month: string
   due: number

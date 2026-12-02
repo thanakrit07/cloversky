@@ -19,6 +19,8 @@ export interface EntryPrefill {
   periodInterest?: number
   /** Optional note carried from a linked/converted statement line. */
   note?: string
+  /** % a month the card charges, when the statement's figures pin it down (a plan on the falling balance). */
+  monthlyRate?: number
   /** Original purchase cash price before installment conversion (used to estimate bundled interest / EIR). */
   originalPrincipal?: number
 }

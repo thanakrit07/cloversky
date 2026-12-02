@@ -118,6 +118,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   // annual rate is the same % × 12, for the payoff ranking (DESIGN §6.4).
   const [monthlyRate, setMonthlyRate] = useState(() => {
     if (installment) return String(Math.round((installment.annual_interest_rate / 12) * 10000) / 10000)
+    if (prefill?.monthlyRate) return String(prefill.monthlyRate)
     if (prefill?.periodInterest && prefill.amount > 0) return String(Math.round((prefill.periodInterest / prefill.amount) * 1000000) / 10000)
     if (prefill?.originalPrincipal && prefill.amount > prefill.originalPrincipal && prefill.periods) {
       const est = estimateInstallmentInterest(prefill.originalPrincipal, prefill.amount, prefill.periods)
@@ -171,10 +172,19 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   const totalWithInterest =
     (installment ? initialAmount : previewTotal) +
     (installment ? (installment.period_interest ?? 0) * installment.total_periods : periodInterest * periodsNum)
-  const interestEstimate =
+  const estimated =
     originalPrincipal && periodsNum > 0
       ? estimateInstallmentInterest(originalPrincipal, totalWithInterest, periodsNum)
       : null
+  // The statement pinned the card's rate down (a plan on the falling balance): say that rate,
+  // not one worked back from equal payments the card does not charge.
+  const interestEstimate =
+    estimated && prefill?.monthlyRate && !installment
+      ? (() => {
+          const eirAnnualPct = Math.round(prefill.monthlyRate * 12 * 100) / 100
+          return { ...estimated, eirAnnualPct, level: eirAnnualPct <= 10 ? ('low' as const) : eirAnnualPct <= 18 ? ('medium' as const) : ('high' as const) }
+        })()
+      : estimated
   // The periods adding up to less than the price means the amount is principal only, or the
   // statement line was paired with the wrong purchase: say so instead of estimating.
   const shortfall = originalPrincipal && periodsNum > 0 && totalWithInterest > 0 ? originalPrincipal - totalWithInterest : 0
