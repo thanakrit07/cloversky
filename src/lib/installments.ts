@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { parsePeriodSourceKey, periodDescription, periodSourceKey } from './installmentMaterialiser'
+import { parsePeriodSourceKey, periodDescription, periodSourceKey, periodSourceKeyPrefix } from './installmentMaterialiser'
 import { supabase } from './supabase'
 import type { LabelledPlan } from './installmentLabel'
 import { applyRatioSplit, computeShareRows, type RatioSplit } from './transactionShares'
@@ -31,6 +31,11 @@ export interface Installment {
   split: RatioSplit[] | null
   /** Original purchase transaction this plan was converted from (0037), kept even after that purchase is soft-deleted. */
   source_transaction_id: string | null
+  /**
+   * Where the plan came from: a CSV import row, or the statement line it was
+   * made from. Unique per household, so one statement line makes one plan.
+   */
+  source_key: string | null
 }
 
 export interface InstallmentPayment {
@@ -42,7 +47,7 @@ export interface InstallmentPayment {
 }
 
 const INSTALLMENT_COLUMNS =
-  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, owner_id, note, status, split, period_interest, source_transaction_id'
+  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, owner_id, note, status, split, period_interest, source_transaction_id, source_key'
 
 export function useInstallments(householdId: string) {
   return useQuery({
@@ -343,19 +348,76 @@ export function useUpdateInstallment(householdId: string) {
   })
 }
 
+/**
+ * The posted rows a deleted plan takes with it (D15): every period that is not
+ * Cleared, with its interest line. A period is Cleared when it is ticked as
+ * paid, or when a Debt on either of its rows has been repaid (CONTEXT.md) —
+ * removing that row would pull it out from under the Settlement that cleared it.
+ */
+export function unclearedPeriodRowIds(
+  rows: { id: string; source_key: string | null }[],
+  paidPeriodNos: ReadonlySet<number>,
+  settledRowIds: ReadonlySet<string>,
+): string[] {
+  const periodOf = new Map(rows.map((r) => [r.id, parsePeriodSourceKey(r.source_key)?.periodNo ?? null]))
+  const cleared = new Set(paidPeriodNos)
+  for (const id of settledRowIds) {
+    const n = periodOf.get(id)
+    if (n != null) cleared.add(n)
+  }
+  return rows.flatMap((r) => {
+    const n = periodOf.get(r.id)
+    return n != null && !cleared.has(n) ? [r.id] : []
+  })
+}
+
+/**
+ * Deletes a plan and the periods it posted that are not Cleared yet (soft
+ * deletes, like every other row). The periods go first: if removing the plan
+ * then fails, it is still there to delete again, and the materialiser never
+ * re-posts a removed period because its source_key is still taken.
+ */
 export function useDeleteInstallment(householdId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('installments')
-        .update({ deleted_at: new Date().toISOString() })
-        .eq('id', id)
+    mutationFn: async (id: string): Promise<{ removedPeriods: number }> => {
+      const [{ data: posted, error: postedErr }, { data: paid, error: paidErr }] = await Promise.all([
+        supabase.from('v_transactions').select('id, source_key').eq('household_id', householdId).like('source_key', `${periodSourceKeyPrefix(id)}%`),
+        supabase.from('installment_payments').select('period_no').eq('installment_id', id),
+      ])
+      if (postedErr) throw postedErr
+      if (paidErr) throw paidErr
+      const rows = (posted ?? []) as { id: string; source_key: string | null }[]
+      let settledRowIds = new Set<string>()
+      if (rows.length > 0) {
+        const { data: settled, error: settledErr } = await supabase
+          .from('transaction_shares')
+          .select('transaction_id')
+          .in('transaction_id', rows.map((r) => r.id))
+          .not('settled_by_transaction_id', 'is', null)
+        if (settledErr) throw settledErr
+        settledRowIds = new Set((settled ?? []).map((s) => s.transaction_id as string))
+      }
+      const now = new Date().toISOString()
+      const unpaid = unclearedPeriodRowIds(rows, new Set((paid ?? []).map((p) => p.period_no as number)), settledRowIds)
+      if (unpaid.length > 0) {
+        const { error: txErr } = await supabase.from('transactions').update({ deleted_at: now }).in('id', unpaid)
+        if (txErr) throw txErr
+      }
+      const { error } = await supabase.from('installments').update({ deleted_at: now }).eq('id', id)
       if (error) throw error
+      const removedIds = new Set(unpaid)
+      const removedPeriods = new Set(rows.filter((r) => removedIds.has(r.id)).map((r) => parsePeriodSourceKey(r.source_key)?.periodNo)).size
+      return { removedPeriods }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['installments', householdId] })
       queryClient.invalidateQueries({ queryKey: ['installment_labels', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['installment_posted_periods', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['transactions', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['transaction_shares', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['unsettled_shares', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['settlements', householdId] })
     },
   })
 }

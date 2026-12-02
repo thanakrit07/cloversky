@@ -23,4 +23,6 @@ export interface EntryPrefill {
   monthlyRate?: number
   /** Original purchase cash price before installment conversion (used to estimate bundled interest / EIR). */
   originalPrincipal?: number
+  /** The statement line a plan is made from; stored as the plan's source_key so that line makes one plan only. */
+  sourceKey?: string
 }

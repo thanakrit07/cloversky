@@ -58,6 +58,7 @@ function splitTotal(total: number, periods: number): { monthly: number; final: n
 }
 
 const PERIOD_PRESETS = [3, 4, 6, 10, 12, 24]
+const UNIQUE_VIOLATION = '23505'
 
 type AmountMode = 'total' | 'per-period'
 type PanelKey = 'amount' | 'category' | 'instrument' | 'start'
@@ -359,6 +360,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           note,
           status: installment.status,
           source_transaction_id: installment.source_transaction_id,
+          source_key: installment.source_key,
         }
       : {
           name: name.trim(),
@@ -378,6 +380,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           note,
           status: 'active',
           source_transaction_id: supersedes ?? null,
+          source_key: prefill?.sourceKey ?? null,
         }
     if (installment) {
       const frontingMemberId = instrument.cardId
@@ -406,7 +409,18 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
         )
       }
     } else {
-      await create.mutateAsync(input)
+      try {
+        await create.mutateAsync(input)
+      } catch (e) {
+        // installments.source_key is unique per household: the statement line
+        // this was opened from already made a plan (another tap, or the other phone).
+        if ((e as { code?: string } | null)?.code === UNIQUE_VIOLATION) {
+          toast.error('A plan was already made from this statement line. Edit that plan instead.')
+          onClose()
+          return
+        }
+        throw e
+      }
       if (supersedes) {
         try {
           await removeExpense.mutateAsync(supersedes)
@@ -421,9 +435,18 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
 
   async function handleDelete() {
     if (!installment) return
-    await remove.mutateAsync(installment.id)
+    const { removedPeriods } = await remove.mutateAsync(installment.id)
+    toast.success(
+      removedPeriods > 0
+        ? `Plan deleted, with ${removedPeriods} unpaid ${removedPeriods === 1 ? 'period' : 'periods'}`
+        : 'Plan deleted',
+    )
     onClose()
   }
+
+  // D15: deleting takes the periods not yet paid; the paid ones stay. The button
+  // carries the count, because a partial delete is not something to guess at.
+  const unpaidCount = installment && progress ? installment.total_periods - progress.paidPeriods.size : 0
 
   const step = (n: number) => (installment ? null : n)
   const yearlyPct = Math.round((Number(monthlyRate) || 0) * 12 * 100) / 100
@@ -781,7 +804,12 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
     {confirmingDelete && (
       <ConfirmDialog
         title="Delete this installment plan?"
-        description="Its periods stay in the ledger as ordinary transactions — this only removes the plan itself."
+        description={
+          unpaidCount > 0
+            ? `The ${unpaidCount} ${unpaidCount === 1 ? 'period' : 'periods'} not yet paid go with it, interest lines included. Periods already paid, or whose debt between you is settled, stay in the ledger.`
+            : 'Every period is paid, so they all stay in the ledger. Only the plan itself goes.'
+        }
+        confirmLabel={unpaidCount > 0 ? `Delete ${unpaidCount}` : 'Delete'}
         onConfirm={handleDelete}
         onClose={() => setConfirmingDelete(false)}
       />

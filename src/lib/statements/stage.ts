@@ -62,6 +62,8 @@ export interface PlanRef {
   /** % a year; for a plan on the falling balance, the rate its later periods are checked against. */
   rate?: number
   name?: string
+  /** The statement line the plan was made from (installments.source_key), when it was made from one. */
+  sourceKey?: string | null
 }
 
 export interface StageContext {
@@ -156,6 +158,10 @@ export interface PlanLine {
   /** What the card charged for the period, interest included. */
   charged: number
   name: string
+  /** The line's own key: a plan made from this very line carries it. */
+  sourceKey?: string
+  /** Another name the plan may go by: the purchase a converted line came from, which the plan is named after. */
+  alsoNamed?: string
 }
 
 /**
@@ -165,6 +171,11 @@ export interface PlanLine {
  * handed someone else's. The plan whose amount agrees wins first, then the
  * one whose name does; `loose` then gives a line the one plan left, so a
  * plan at the wrong amount is still found and warned about.
+ *
+ * Before all of that, a plan made from the line itself (its source_key) takes
+ * it, wherever its amount, name or dates ended up: a plan on the falling
+ * balance never posts what the card charged, and a converted purchase's plan
+ * is named after the purchase, so neither test alone can tell it was made.
  */
 export function plansFor(plans: PlanRef[], lines: PlanLine[], loose: boolean): (PlanRef | undefined)[] {
   const out: (PlanRef | undefined)[] = lines.map(() => undefined)
@@ -179,8 +190,17 @@ export function plansFor(plans: PlanRef[], lines: PlanLine[], loose: boolean): (
       out[j] = p
       taken.add(`${plans.indexOf(p)}:${l.installment.k}`)
     })
+  lines.forEach((l, j) => {
+    if (!l.sourceKey) return
+    const i = plans.findIndex((p, i) => p.sourceKey === l.sourceKey && !taken.has(`${i}:${l.installment.k}`))
+    if (i < 0) return
+    out[j] = plans[i]
+    taken.add(`${i}:${l.installment.k}`)
+  })
   claim((l, ps) => ps.find((p) => postsFor(p, l.installment.k, l.installment.total) === Math.round(l.charged * 100) / 100))
-  claim((l, ps) => ps.find((p) => !!p.name && shopName(p.name) === shopName(l.name)))
+  claim((l, ps) =>
+    ps.find((p) => !!p.name && (shopName(p.name) === shopName(l.name) || (!!l.alsoNamed && shopName(p.name) === shopName(l.alsoNamed)))),
+  )
   if (loose) claim((_, ps) => (ps.length === 1 ? ps[0] : undefined))
   return out
 }

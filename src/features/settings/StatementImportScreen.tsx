@@ -152,7 +152,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
     () =>
       (installments ?? []).flatMap((i) => {
         const instrument = (cards ?? []).find((c) => c.id === i.card_id)?.name ?? (accounts ?? []).find((a) => a.id === i.account_id)?.name
-        return instrument ? [{ id: i.id, instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, rate: i.annual_interest_rate, name: i.name }] : []
+        return instrument ? [{ id: i.id, instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, rate: i.annual_interest_rate, name: i.name, sourceKey: i.source_key }] : []
       }),
     [installments, cards, accounts],
   )
@@ -168,7 +168,15 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
     const waiting = all.filter((r) => r.needsPlan && r.installment)
     const made = plansFor(
       plans,
-      waiting.map((r) => ({ instrument: nameOf(r), installment: r.installment!, when: r.postedDate ?? r.date, charged: r.amount + (r.periodInterest ?? 0), name: r.description })),
+      waiting.map((r) => ({
+        instrument: nameOf(r),
+        installment: r.installment!,
+        when: r.postedDate ?? r.date,
+        charged: r.amount + (r.periodInterest ?? 0),
+        name: r.description,
+        sourceKey: r.sourceKey,
+        alsoNamed: r.convertedFrom?.text,
+      })),
       false,
     )
     const covered = new Set(waiting.filter((_, i) => made[i]))
@@ -225,6 +233,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       periodInterest: reducing ? undefined : (r.periodInterest ?? undefined),
       monthlyRate: reducing?.monthlyPct,
       originalPrincipal: r.convertedFrom && r.convertedFrom.amount > 0 ? r.convertedFrom.amount : undefined,
+      sourceKey: r.sourceKey,
       note: r.convertedFrom
         ? [
             `From ${statementName}`,
@@ -253,6 +262,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       from,
       date: line ? startOf(line) : orphan.date,
       periods: line?.installment?.total,
+      sourceKey: line?.sourceKey,
     }
   }
 

@@ -297,6 +297,17 @@ describe('making a plan from an installment line', () => {
     // Staging still hands the one plan left to a line, so a plan at the wrong amount is warned about.
     expect(plansFor([phone], [line('DEMO SOFA 003/006', 200)], true)).toEqual([phone])
   })
+  it('in review, hides the line a plan was made from even when neither its amount nor its name agrees', () => {
+    // A converted purchase's plan: named after the purchase, posting the price plus estimated interest.
+    const made = { ...sofa, name: 'DEMO KETTLE', monthly: 205.5, sourceKey: 'line-key-1' }
+    const line = { instrument: 'CardX', installment: { k: 3, total: 6 }, when: '2026-09-04', charged: 226.13, name: 'IPP CONVERSION 003/006' }
+    expect(plansFor([made], [line], false)).toEqual([undefined])
+    expect(plansFor([made], [{ ...line, sourceKey: 'line-key-1' }], false)).toEqual([made])
+    // A plan made before lines were keyed: the purchase's name still finds it.
+    expect(plansFor([{ ...made, sourceKey: null }], [{ ...line, alsoNamed: 'DEMO KETTLE' }], false)).toEqual([{ ...made, sourceKey: null }])
+    // Another line's key claims nothing here.
+    expect(plansFor([made], [{ ...line, sourceKey: 'line-key-2' }], false)).toEqual([undefined])
+  })
   it('offers a period posted at another amount for correcting from the statement, instead of warning', () => {
     const plan = { id: 'plan-1', instrument: 'CardX', total: 6, startDate: planStartFor('2026-09-04', 3), monthly: 210, final: null, interest: 20 }
     const { rows, issues } = stageStatements([{ instrument: 'CardX', result: withInterest }], ctx({ plans: [plan] }))
