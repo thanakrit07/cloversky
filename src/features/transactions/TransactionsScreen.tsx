@@ -27,7 +27,7 @@ import { installmentPeriodLabel } from '@/lib/installmentLabel'
 import { ReceiptSheet } from './ReceiptSheet'
 import { useInstallmentLabels, useInstallmentPayments, useSetPeriodPaid } from '@/lib/installments'
 import { useTransactionShares } from '@/lib/transactionShares'
-import { entryAmount, groupByReceipt, type LedgerEntry } from '@/lib/receiptGrouping'
+import { entryAmount, groupLedger, type LedgerEntry } from '@/lib/receiptGrouping'
 import { useDeleteReceipt, useReceipts, useRestoreReceipt } from '@/lib/receipts'
 import { useDeleteTransaction, useTransactions, type Transaction } from '@/lib/transactions'
 import { cn } from '@/lib/utils'
@@ -36,6 +36,8 @@ import { MonthlyBreakdown } from './MonthlyBreakdown'
 import { RecordsSummary } from './RecordsSummary'
 import { ReviewStrip } from './ReviewStrip'
 import { TransactionSheet } from './TransactionSheet'
+
+type PeriodLedgerEntry = Extract<LedgerEntry, { type: 'period' }>
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10)
@@ -138,6 +140,9 @@ export function TransactionsScreen({
   // The receipt open as a whole, as opposed to one merely expanded in place.
   const [editingReceipt, setEditingReceipt] = useState<Extract<LedgerEntry, { type: 'receipt' }> | null>(null)
   const [confirmingReceiptDelete, setConfirmingReceiptDelete] = useState<Extract<LedgerEntry, { type: 'receipt' }> | null>(null)
+  // Installment periods opened to their principal and interest lines, by the principal's id.
+  const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(() => new Set())
+  const [confirmingPeriodDelete, setConfirmingPeriodDelete] = useState<PeriodLedgerEntry | null>(null)
 
   // All of a receipt's lines or none of them (ADR-0015). The refusal comes
   // from `delete_receipt`, which names the line that has already been settled
@@ -152,6 +157,21 @@ export function TransactionsScreen({
     }
     toast.success('Receipt deleted', {
       action: { label: 'Undo', onClick: () => restoreReceipt.mutate(receiptId) },
+    })
+  }
+
+  // A period goes with its interest line: they are one charge on the card.
+  async function handleDeletePeriod(entry: PeriodLedgerEntry) {
+    const ids = [entry.principal.id, entry.interest.id]
+    await Promise.all(ids.map((id) => remove.mutateAsync(id)))
+    toast.success('Period deleted', {
+      action: {
+        label: 'Undo',
+        onClick: async () => {
+          await supabase.from('transactions').update({ deleted_at: null }).in('id', ids)
+          queryClient.invalidateQueries({ queryKey: ['transactions', householdId] })
+        },
+      },
     })
   }
 
@@ -412,6 +432,117 @@ export function TransactionsScreen({
                   )
   }
 
+  // A period and its interest line as one row (Records, 2026-12): the total
+  // is what the card charged for the period, the chevron shows the two lines
+  // it is made of, and each line opens on its own. Same two-target shape as
+  // a receipt: the row opens the principal, the chevron only peeks.
+  const renderPeriod = (entry: PeriodLedgerEntry) => {
+    const t = entry.principal
+    const category = t.category_id ? categoryById.get(t.category_id) : null
+    const owner = t.owner_id ? memberById.get(t.owner_id) : null
+    const catPath = category ? categoryPath(category, categories ?? []) : null
+    const title = periodLabelOf(t) || t.note || catPath || 'Installment'
+    const details = [catPath, instrumentLabel(t, 'from'), owner?.display_name].filter(Boolean).join(' · ')
+    const total = entryAmount(entry, (line) => line.amount)
+    const mine = person !== 'all' ? entryAmount(entry, borneOf) : null
+    const period = installmentPeriodOf(t)
+    const periodPaid = period != null && paidKeys.has(`${period.installmentId}:${period.periodNo}`)
+    const isOpen = expandedPeriods.has(t.id)
+    const toggle = () =>
+      setExpandedPeriods((prev) => {
+        const next = new Set(prev)
+        if (next.has(t.id)) next.delete(t.id)
+        else next.add(t.id)
+        return next
+      })
+    return (
+      <li key={t.id} className="border-t">
+        <SwipeableRow onDelete={() => setConfirmingPeriodDelete(entry)}>
+          <div className="flex items-center">
+            <button
+              onClick={() => setEditing(t)}
+              className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-3 text-left transition-colors active:bg-accent/60"
+            >
+              <CategoryIcon icon={category?.icon ?? null} color={category?.color} className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className={cn('block truncate text-sm', periodPaid && 'text-muted-foreground')}>
+                  {title}
+                  {t.description && <span className="text-muted-foreground"> — {t.description}</span>}
+                </span>
+                <span className="block truncate text-[11px] text-muted-foreground">Principal + interest · {details}</span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className="block text-sm tabular-nums text-foreground">-{formatBaht(total)}</span>
+                {mine != null && mine > 0 && mine < total && (
+                  <span className="block text-[11px] tabular-nums text-muted-foreground">yours {formatBaht(mine)}</span>
+                )}
+              </span>
+            </button>
+            <button
+              onClick={toggle}
+              aria-expanded={isOpen}
+              aria-label={isOpen ? 'Hide principal and interest' : 'Show principal and interest'}
+              className="flex shrink-0 items-center px-1 py-1.5 transition-colors active:bg-accent/60"
+            >
+              <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-90')} />
+            </button>
+            {period ? (
+              <button
+                onClick={() =>
+                  setPeriodPaid.mutate({
+                    installmentId: period.installmentId,
+                    periodNo: period.periodNo,
+                    transactionId: t.id,
+                    paidDate: t.date > todayIso() ? todayIso() : t.date,
+                    paid: !periodPaid,
+                  })
+                }
+                disabled={setPeriodPaid.isPending}
+                role="checkbox"
+                aria-checked={periodPaid}
+                aria-label={`Mark period ${period.periodNo} of ${planById.get(period.installmentId)?.name ?? 'this plan'} paid`}
+                className="shrink-0 px-3 py-1.5"
+              >
+                <span
+                  className={cn(
+                    'flex size-5 items-center justify-center rounded-md border transition-colors',
+                    periodPaid ? 'border-good bg-good text-white' : 'border-muted-foreground/40 text-transparent',
+                  )}
+                >
+                  <Check className="size-3.5" />
+                </span>
+              </button>
+            ) : (
+              <span className="w-3 shrink-0" />
+            )}
+          </div>
+        </SwipeableRow>
+        {isOpen && (
+          <ul className="bg-muted/30">
+            {(
+              [
+                ['Principal', entry.principal],
+                ['Interest', entry.interest],
+              ] as const
+            ).map(([label, line]) => (
+              <li key={line.id} className="border-t border-border/60">
+                <button
+                  onClick={() => setEditing(line)}
+                  className="flex w-full items-center gap-2 py-1.5 pr-11 pl-10 text-left transition-colors active:bg-accent/60"
+                >
+                  <span className="flex-1 text-sm">{label}</span>
+                  <span className="text-sm tabular-nums text-muted-foreground">-{formatBaht(line.amount)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </li>
+    )
+  }
+  const renderEntry = (entry: LedgerEntry) =>
+    entry.type === 'transaction' ? renderRow(entry.transaction) : entry.type === 'period' ? renderPeriod(entry) : renderReceipt(entry)
+
   const toggleReceipt = (id: string) =>
     setExpandedReceipts((prev) => {
       const next = new Set(prev)
@@ -590,9 +721,7 @@ export function TransactionsScreen({
                 </header>
                 <div className="min-w-0 border-l py-1">
                   <ul className="[&>li:first-child]:border-t-0 [&>li]:border-border/60">
-                    {groupByReceipt(items).map((entry) =>
-                      entry.type === 'transaction' ? renderRow(entry.transaction) : renderReceipt(entry),
-                    )}
+                    {groupLedger(items).map(renderEntry)}
                   </ul>
                   <div className="flex justify-end gap-2.5 px-3 pb-1.5 pt-0.5 text-xs tabular-nums">
                     {dayIncome > 0 && <span className="text-good">+{formatBaht(dayIncome)}</span>}
@@ -615,9 +744,7 @@ export function TransactionsScreen({
           ) : (
             <ul>
               {calendarDrawerDate &&
-                groupByReceipt(groupsByDate.get(calendarDrawerDate) ?? []).map((entry) =>
-                  entry.type === 'transaction' ? renderRow(entry.transaction) : renderReceipt(entry),
-                )}
+                groupLedger(groupsByDate.get(calendarDrawerDate) ?? []).map(renderEntry)}
             </ul>
           )}
         </DrawerContent>
@@ -650,6 +777,14 @@ export function TransactionsScreen({
           description="Removes it from every total. You'll have a few seconds to undo right after."
           onConfirm={() => handleDelete(confirmingDelete)}
           onClose={() => setConfirmingDelete(null)}
+        />
+      )}
+      {confirmingPeriodDelete && (
+        <ConfirmDialog
+          title="Delete this period?"
+          description={`Removes its principal (${formatBaht(confirmingPeriodDelete.principal.amount)}) and its interest (${formatBaht(confirmingPeriodDelete.interest.amount)}) from every total. You'll have a few seconds to undo right after.`}
+          onConfirm={() => handleDeletePeriod(confirmingPeriodDelete)}
+          onClose={() => setConfirmingPeriodDelete(null)}
         />
       )}
     </div>

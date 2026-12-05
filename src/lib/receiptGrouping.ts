@@ -1,3 +1,4 @@
+import { parsePeriodSourceKey } from './installmentMaterialiser'
 import type { Transaction } from './transactions'
 
 // D22 / ADR-0015: collapsing a Receipt is a **display** step, and it must run
@@ -8,6 +9,7 @@ import type { Transaction } from './transactions'
 export type LedgerEntry =
   | { type: 'transaction'; transaction: Transaction }
   | { type: 'receipt'; receiptId: string; lines: Transaction[] }
+  | { type: 'period'; principal: Transaction; interest: Transaction }
 
 /**
  * Lays out one day's transactions, gathering the lines of each Receipt into a
@@ -47,9 +49,48 @@ export function groupByReceipt(items: Transaction[]): LedgerEntry[] {
   return entries
 }
 
+/**
+ * An installment period and its interest line (0036) as one entry: the row
+ * shows what the card charged for the period, and opens to the two lines it
+ * is made of. Same rule as a Receipt: a display step, run after totalling.
+ *
+ * The day list already puts a period's interest line straight under it, so
+ * only neighbours are paired. Either line alone (the other filtered out, or
+ * a plan with no interest line) stays an ordinary row.
+ */
+export function groupPeriods(entries: LedgerEntry[]): LedgerEntry[] {
+  const out: LedgerEntry[] = []
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]
+    const next = entries[i + 1]
+    if (e.type === 'transaction' && next?.type === 'transaction') {
+      const p = parsePeriodSourceKey(e.transaction.source_key)
+      const q = parsePeriodSourceKey(next.transaction.source_key)
+      if (p && q && !p.interest && q.interest && p.installmentId === q.installmentId && p.periodNo === q.periodNo) {
+        out.push({ type: 'period', principal: e.transaction, interest: next.transaction })
+        i++
+        continue
+      }
+    }
+    out.push(e)
+  }
+  return out
+}
+
+/** One day's rows as the ledger lays them out: receipts gathered, then periods paired. */
+export function groupLedger(items: Transaction[]): LedgerEntry[] {
+  return groupPeriods(groupByReceipt(items))
+}
+
+/** The transactions an entry stands for. */
+export function entryLines(entry: LedgerEntry): Transaction[] {
+  if (entry.type === 'transaction') return [entry.transaction]
+  if (entry.type === 'period') return [entry.principal, entry.interest]
+  return entry.lines
+}
+
 /** The amount an entry contributes, given whatever measure the caller uses
  *  (the raw amount under "All", the Borne portion under a person filter). */
 export function entryAmount(entry: LedgerEntry, amountOf: (t: Transaction) => number): number {
-  if (entry.type === 'transaction') return amountOf(entry.transaction)
-  return entry.lines.reduce((sum, line) => sum + amountOf(line), 0)
+  return entryLines(entry).reduce((sum, line) => sum + amountOf(line), 0)
 }

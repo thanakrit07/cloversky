@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { entryAmount, groupByReceipt, type LedgerEntry } from './receiptGrouping'
+import { interestSourceKey, periodSourceKey } from './installmentMaterialiser'
+import { entryAmount, groupByReceipt, groupLedger, type LedgerEntry } from './receiptGrouping'
 import type { Transaction } from './transactions'
 
 function tx(id: string, amount: number, receiptId: string | null = null): Transaction {
@@ -27,7 +28,13 @@ function tx(id: string, amount: number, receiptId: string | null = null): Transa
 }
 
 const ids = (entries: LedgerEntry[]) =>
-  entries.map((e) => (e.type === 'transaction' ? e.transaction.id : `${e.receiptId}[${e.lines.map((l) => l.id).join(',')}]`))
+  entries.map((e) =>
+    e.type === 'transaction'
+      ? e.transaction.id
+      : e.type === 'period'
+        ? `period[${e.principal.id},${e.interest.id}]`
+        : `${e.receiptId}[${e.lines.map((l) => l.id).join(',')}]`,
+  )
 
 describe('grouping a day into ledger entries', () => {
   it('leaves transactions that belong to no receipt alone', () => {
@@ -80,5 +87,30 @@ describe('what an entry contributes', () => {
   it('reports a lone transaction as itself', () => {
     const [entry] = groupByReceipt([tx('a', 65)])
     expect(entryAmount(entry!, raw)).toBe(65)
+  })
+})
+
+describe('groupLedger: installment periods', () => {
+  const period = (id: string, amount: number, plan: string, n: number, interest = false): Transaction => ({
+    ...tx(id, amount),
+    source: 'installment',
+    source_key: interest ? interestSourceKey(plan, n) : periodSourceKey(plan, n),
+  })
+
+  it('pairs a period with the interest line under it, and totals both', () => {
+    const entries = groupLedger([tx('a', 65), period('p', 850, 'plan-1', 2), period('i', 25.5, 'plan-1', 2, true), tx('b', 40)])
+    expect(ids(entries)).toEqual(['a', 'period[p,i]', 'b'])
+    expect(entryAmount(entries[1], (t) => t.amount)).toBe(875.5)
+  })
+
+  it('leaves a period alone when its interest line is not next to it, or belongs to another period', () => {
+    expect(ids(groupLedger([period('p', 850, 'plan-1', 2), tx('a', 65), period('i', 25.5, 'plan-1', 2, true)]))).toEqual(['p', 'a', 'i'])
+    expect(ids(groupLedger([period('p', 850, 'plan-1', 2), period('i', 25.5, 'plan-1', 3, true)]))).toEqual(['p', 'i'])
+    expect(ids(groupLedger([period('p', 850, 'plan-1', 2), period('i', 25.5, 'plan-2', 2, true)]))).toEqual(['p', 'i'])
+  })
+
+  it('keeps a period with no interest line, or an interest line on its own, as an ordinary row', () => {
+    expect(ids(groupLedger([period('p', 850, 'plan-1', 2)]))).toEqual(['p'])
+    expect(ids(groupLedger([period('i', 25.5, 'plan-1', 2, true)]))).toEqual(['i'])
   })
 })
