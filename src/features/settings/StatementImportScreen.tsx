@@ -22,7 +22,7 @@ import {
   applyCounterparties,
   applyStatementRows,
   buildStatementRows,
-  linesMatchingDescription,
+  sameNameLinesToOffer,
   normalizeStatementText,
   SHARED,
   summarizeStatementFiles,
@@ -309,12 +309,18 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
     })
   }
   const editable = (r: StatementRow) => actionable(r) && r.kind !== 'transfer' && r.status !== 'match'
+  // Changes only the lines given. One name can stand for different things
+  // (one shop billing two subscriptions), so a line with the same name
+  // is offered, never changed for you.
   function setCategory(lines: number[], categoryId: string) {
-    const targetLines = lines.length === 1 ? linesMatchingDescription(rows!, lines[0], editable) : lines
-    setCategoryOverride((prev) => new Map([...prev, ...targetLines.map((l) => [l, categoryId] as const)]))
-    if (lines.length === 1 && targetLines.length > 1) {
-      toast.info(`Applied to ${targetLines.length} matching lines`)
-    }
+    const apply = (targets: number[]) => setCategoryOverride((prev) => new Map([...prev, ...targets.map((l) => [l, categoryId] as const)]))
+    apply(lines)
+    if (lines.length !== 1) return
+    const others = sameNameLinesToOffer(rows!, lines[0], categoryId, (r) => categoryOverride.get(r.line) ?? r.categoryId, editable)
+    if (others.length === 0) return
+    toast(`${others.length} other ${others.length === 1 ? 'line has' : 'lines have'} the same name`, {
+      action: { label: `Set ${others.length === 1 ? 'it' : `all ${others.length}`} too`, onClick: () => apply(others) },
+    })
   }
   async function loadCategoryMapFile(file: File) {
     try {

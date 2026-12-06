@@ -211,6 +211,19 @@ describe('review screen helpers', () => {
     expect(linesMatchingDescription(rows, 2, () => true)).toEqual([2, 5])
   })
 
+  it('offers, rather than changes, the other lines with the same name, leaving out those already in the category', async () => {
+    const { sameNameLinesToOffer } = await import('./statementImport')
+    const rows = [
+      { line: 2, kind: 'expense' as const, description: 'DEMO.COM/BILL', categoryId: 'c-sub' },
+      { line: 5, kind: 'expense' as const, description: 'demo.com/bill', categoryId: 'c-other' },
+      { line: 6, kind: 'expense' as const, description: 'DEMO.COM/BILL', categoryId: 'c-cloud' },
+      { line: 9, kind: 'expense' as const, description: 'OTHER SHOP', categoryId: 'c-other' },
+    ]
+    const offer = (categoryId: string) => sameNameLinesToOffer(rows, 2, categoryId, (r) => r.categoryId, () => true)
+    expect(offer('c-cloud')).toEqual([5])
+    expect(offer('c-games')).toEqual([5, 6])
+  })
+
   it('applies a JSON category map only to valid live categories matching the row kind', async () => {
     const { applyCategoryMapJson } = await import('./statementImport')
     const cats = [

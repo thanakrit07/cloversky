@@ -451,6 +451,26 @@ export function linesMatchingDescription<T extends Pick<StatementRow, 'line' | '
 }
 
 /**
+ * The other lines with the same name as `line` that a category change there
+ * could also go to: offered, never applied by themselves, because one name
+ * can stand for different things (one shop billing two subscriptions). Lines
+ * already in that category are left out.
+ */
+export function sameNameLinesToOffer<T extends Pick<StatementRow, 'line' | 'kind' | 'description'>>(
+  rows: T[],
+  line: number,
+  categoryId: string,
+  categoryOf: (r: T) => string | null,
+  editable: (r: T) => boolean,
+): number[] {
+  const byLine = new Map(rows.map((r) => [r.line, r]))
+  return linesMatchingDescription(rows, line, editable).filter((l) => {
+    const r = byLine.get(l)
+    return l !== line && r != null && categoryOf(r) !== categoryId
+  })
+}
+
+/**
  * Matches a JSON category map (`{ "expense:merchant": "Category" }` or `{ "merchant": "Category" }`)
  * against editable rows, validating every target category against live household categories.
  */
