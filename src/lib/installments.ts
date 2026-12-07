@@ -36,6 +36,11 @@ export interface Installment {
    * made from. Unique per household, so one statement line makes one plan.
    */
   source_key: string | null
+  /**
+   * What the card statement calls the purchase (0040). Statements are matched
+   * to the plan on this, never on `name`, so the plan can be renamed freely.
+   */
+  statement_ref: string | null
 }
 
 export interface InstallmentPayment {
@@ -47,7 +52,7 @@ export interface InstallmentPayment {
 }
 
 const INSTALLMENT_COLUMNS =
-  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, owner_id, note, status, split, period_interest, source_transaction_id, source_key'
+  'id, household_id, name, category_id, start_date, total_periods, monthly_amount, final_amount, card_id, account_id, annual_interest_rate, owner_id, note, status, split, period_interest, source_transaction_id, source_key, statement_ref'
 
 export function useInstallments(householdId: string) {
   return useQuery({

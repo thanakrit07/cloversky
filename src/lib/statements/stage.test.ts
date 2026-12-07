@@ -352,6 +352,22 @@ describe('making a plan from an installment line', () => {
       amount: 6684.82,
       needsPlan: false,
     })
+
+    // Renamed by the household: still found, by what the statement calls it (0040).
+    const renamed = { ...plan, name: 'Sofa for the living room', statementRef: 'IPP CONVERSION EFR ACCELERATED' }
+    expect(stageStatements([{ instrument: 'UOB Premier', result: uob }], ctx({ plans: [renamed] })).rows.map((r) => r.text)).toEqual([
+      'DEMO COFFEE',
+      'DEMO TRANSIT',
+    ])
+    // Renamed with nothing to fall back on: the line comes in as an ordinary expense, the double count 0040 prevents.
+    const unfound = stageStatements([{ instrument: 'UOB Premier', result: uob }], ctx({ plans: [{ ...renamed, statementRef: null }] }))
+    expect(unfound.rows.some((r) => r.text.startsWith('IPP CONVERSION EFR ACCELERATED'))).toBe(true)
+  })
+  it('in review, finds a renamed plan by what the statement calls it', () => {
+    const line = { instrument: 'CardX', installment: { k: 3, total: 6 }, when: '2026-09-04', charged: 999, name: 'DEMO SOFA 003/006' }
+    const plan = { instrument: 'CardX', total: 6, startDate: planStartFor('2026-09-04', 3), monthly: 200, final: null, name: 'Living room sofa' }
+    expect(plansFor([plan], [line], false)).toEqual([undefined])
+    expect(plansFor([{ ...plan, statementRef: 'DEMO SOFA' }], [line], false)).toEqual([{ ...plan, statementRef: 'DEMO SOFA' }])
   })
   it('carries the canceled purchase name and category onto a generic 01/N installment line', () => {
     const uob = parseUob(

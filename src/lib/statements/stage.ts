@@ -64,7 +64,12 @@ export interface PlanRef {
   name?: string
   /** The statement line the plan was made from (installments.source_key), when it was made from one. */
   sourceKey?: string | null
+  /** What the statement calls the purchase (installments.statement_ref); matched instead of the name, which the household may change. */
+  statementRef?: string | null
 }
+
+/** The shop name a plan answers to on a statement: its statement_ref, or, for a plan from before 0040, its name. */
+const planShop = (p: PlanRef) => shopName(p.statementRef || p.name || '')
 
 export interface StageContext {
   plans: PlanRef[]
@@ -199,7 +204,7 @@ export function plansFor(plans: PlanRef[], lines: PlanLine[], loose: boolean): (
   })
   claim((l, ps) => ps.find((p) => postsFor(p, l.installment.k, l.installment.total) === Math.round(l.charged * 100) / 100))
   claim((l, ps) =>
-    ps.find((p) => !!p.name && (shopName(p.name) === shopName(l.name) || (!!l.alsoNamed && shopName(p.name) === shopName(l.alsoNamed)))),
+    ps.find((p) => !!planShop(p) && (planShop(p) === shopName(l.name) || (!!l.alsoNamed && planShop(p) === shopName(l.alsoNamed)))),
   )
   if (loose) claim((_, ps) => (ps.length === 1 ? ps[0] : undefined))
   return out
@@ -238,8 +243,8 @@ export function planByName(
   if (!target) return null
   const matches: { plan: PlanRef; k: number }[] = []
   for (const plan of plans) {
-    if (plan.instrument !== instrument || !plan.name) continue
-    if (shopName(plan.name) !== target) continue
+    if (plan.instrument !== instrument) continue
+    if (planShop(plan) !== target) continue
     for (let k = 1; k <= plan.total; k++) {
       if (days(periodDate(plan.startDate, k), when) <= PLAN_WINDOW_DAYS) {
         matches.push({ plan, k })

@@ -155,7 +155,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
     () =>
       (installments ?? []).flatMap((i) => {
         const instrument = (cards ?? []).find((c) => c.id === i.card_id)?.name ?? (accounts ?? []).find((a) => a.id === i.account_id)?.name
-        return instrument ? [{ id: i.id, instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, rate: i.annual_interest_rate, name: i.name, sourceKey: i.source_key }] : []
+        return instrument ? [{ id: i.id, instrument, total: i.total_periods, startDate: i.start_date, monthly: i.monthly_amount, final: i.final_amount, interest: i.period_interest, rate: i.annual_interest_rate, name: i.name, sourceKey: i.source_key, statementRef: i.statement_ref }] : []
       }),
     [installments, cards, accounts],
   )
@@ -237,6 +237,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       monthlyRate: reducing?.monthlyPct,
       originalPrincipal: r.convertedFrom && r.convertedFrom.amount > 0 ? r.convertedFrom.amount : undefined,
       sourceKey: r.sourceKey,
+      statementRef: statementName,
       note: r.convertedFrom
         ? [
             `From ${statementName}`,
@@ -266,6 +267,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
       date: line ? startOf(line) : orphan.date,
       periods: line?.installment?.total,
       sourceKey: line?.sourceKey,
+      statementRef: line ? withoutPeriodMarker(line.description) : undefined,
     }
   }
 

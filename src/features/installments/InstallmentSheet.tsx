@@ -258,6 +258,10 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
   // Details: the plan's `note`, written as the description of every period it
   // posts (installmentMaterialiser), and rewritten on them when edited here.
   const [details, setDetails] = useState(installment?.note ?? prefill?.note ?? '')
+  // What the card statement calls this purchase (0040): later statements find
+  // the plan by it, so the name above can be anything. A new plan takes it
+  // from the statement line it was made from, or from its own name.
+  const [statementRef, setStatementRef] = useState(installment?.statement_ref ?? '')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   // The interest banner and the shortfall warning only make sense on a plan made
@@ -361,6 +365,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           status: installment.status,
           source_transaction_id: installment.source_transaction_id,
           source_key: installment.source_key,
+          statement_ref: statementRef.trim() || installment.statement_ref,
         }
       : {
           name: name.trim(),
@@ -381,6 +386,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           status: 'active',
           source_transaction_id: supersedes ?? null,
           source_key: prefill?.sourceKey ?? null,
+          statement_ref: prefill?.statementRef?.trim() || name.trim(),
         }
     if (installment) {
       const frontingMemberId = instrument.cardId
@@ -755,6 +761,18 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
               className={rowInput}
             />
           </GroupRow>
+          {installment && (
+            <GroupRow label="On statement" htmlFor="inst-statement-ref">
+              <input
+                id="inst-statement-ref"
+                value={statementRef}
+                placeholder="As the card prints it"
+                onChange={(e) => setStatementRef(e.target.value)}
+                onFocus={panel.close}
+                className={rowInput}
+              />
+            </GroupRow>
+          )}
           <GroupRow label="Interest %/mo" htmlFor="inst-rate">
             <span className="text-[11px] text-muted-foreground tabular-nums">{yearlyPct}%/yr</span>
             <input
@@ -794,6 +812,7 @@ export function InstallmentSheet({ installment, onClose, prefill, supersedes }: 
           )}
         </GroupCard>
         <p className="px-1 text-[11px] text-muted-foreground">
+          {installment ? 'Statements find this plan by what the card prints, so the name can be anything. ' : ''}
           Interest ranks the plan on the Debt page.
           {!installment && separateInterest && periodInterest > 0 && periodsNum > 0
             ? ` ${formatBaht(periodInterest * periodsNum)} interest in all · ${formatBaht(previewTotal + periodInterest * periodsNum)} with principal.`

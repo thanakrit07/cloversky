@@ -25,4 +25,6 @@ export interface EntryPrefill {
   originalPrincipal?: number
   /** The statement line a plan is made from; stored as the plan's source_key so that line makes one plan only. */
   sourceKey?: string
+  /** What the statement calls the purchase, without the period marker; later statements find the plan by it. */
+  statementRef?: string
 }
