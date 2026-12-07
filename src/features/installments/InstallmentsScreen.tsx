@@ -12,6 +12,11 @@ import {
   useSetPeriodPaid,
   type Installment,
 } from '@/lib/installments'
+import { useAccounts } from '@/lib/accounts'
+import { useCards } from '@/lib/cards'
+import { toBuddhistYear } from '@/lib/month'
+import { outstandingPendingPlans, useDismissPendingPlan, usePendingPlans, type PendingPlan } from '@/lib/pendingPlans'
+import { toast } from 'sonner'
 import { InstallmentSheet } from './InstallmentSheet'
 
 function today(): string {
@@ -25,6 +30,19 @@ export function InstallmentsScreen() {
   const { data: posted } = usePostedPeriods(householdId)
   const setPaid = useSetPeriodPaid(householdId)
   const [editing, setEditing] = useState<Installment | 'new' | null>(null)
+  // Installment lines from applied statements still waiting for a plan (0041).
+  const { data: pendingRows } = usePendingPlans(householdId)
+  const { data: cards } = useCards(householdId)
+  const { data: accounts } = useAccounts(householdId)
+  const dismiss = useDismissPendingPlan(householdId)
+  const [making, setMaking] = useState<PendingPlan | null>(null)
+  const pending = outstandingPendingPlans(pendingRows ?? [], installments ?? [])
+  const instrumentOf = (p: PendingPlan) =>
+    (p.card_id ? cards?.find((c) => c.id === p.card_id)?.name : accounts?.find((a) => a.id === p.account_id)?.name) ?? ''
+  const dateOf = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00`)
+    return `${d.getDate()} ${d.toLocaleDateString('en-US', { month: 'short' })} ${toBuddhistYear(d.getFullYear())}`
+  }
   const [expanded, setExpanded] = useState<string | null>(null)
 
   // Settled periods, keyed "<installmentId>:<periodNo>" — the paid counter is
@@ -59,6 +77,47 @@ export function InstallmentsScreen() {
           Add
         </Button>
       </div>
+
+      {pending.length > 0 && (
+        <section className="space-y-2 rounded-2xl bg-warning p-3 text-warning-foreground">
+          <div>
+            <h3 className="text-sm font-medium">
+              {pending.length} {pending.length === 1 ? 'plan' : 'plans'} to make from statements
+            </h3>
+            <p className="text-xs">
+              These installment lines were not imported: the plan posts every period itself. Make the plan, or dismiss a line you will not plan.
+            </p>
+          </div>
+          <ul className="space-y-1.5">
+            {pending.map((p) => (
+              <li key={p.id} className="flex items-center gap-2 rounded-xl bg-background p-2.5 text-foreground">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{p.prefill.name || p.description}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    Period {p.period_no} of {p.total_periods} · {formatBaht(p.amount)} · {instrumentOf(p)} · {dateOf(p.statement_date)}
+                  </span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0 text-muted-foreground"
+                  disabled={dismiss.isPending}
+                  onClick={() =>
+                    dismiss.mutate(p.source_key, {
+                      onSuccess: () => toast.success('Dismissed. Importing that statement again brings it back.'),
+                    })
+                  }
+                >
+                  Dismiss
+                </Button>
+                <Button size="sm" className="shrink-0" onClick={() => setMaking(p)}>
+                  Make plan
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <ul className="space-y-2">
         {active.map((inst) => {
@@ -153,6 +212,10 @@ export function InstallmentsScreen() {
             ))}
           </ul>
         </details>
+      )}
+
+      {making && (
+        <InstallmentSheet key={`pending-${making.id}`} installment={null} prefill={making.prefill} onClose={() => setMaking(null)} />
       )}
 
       {editing && (

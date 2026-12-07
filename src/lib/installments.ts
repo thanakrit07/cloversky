@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { parsePeriodSourceKey, periodDescription, periodSourceKey, periodSourceKeyPrefix } from './installmentMaterialiser'
+import { removePendingPlan } from './pendingPlans'
 import { supabase } from './supabase'
 import type { LabelledPlan } from './installmentLabel'
 import { applyRatioSplit, computeShareRows, type RatioSplit } from './transactionShares'
@@ -195,10 +196,14 @@ export function useCreateInstallment(householdId: string) {
     mutationFn: async (input: InstallmentInput) => {
       const { error } = await supabase.from('installments').insert({ household_id: householdId, ...input })
       if (error) throw error
+      // A plan made from a statement line that was waiting (0041) settles it.
+      // Best effort: a line left behind is also hidden by its key, and can be dismissed.
+      if (input.source_key) await removePendingPlan(householdId, input.source_key).catch(() => {})
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['installments', householdId] })
       queryClient.invalidateQueries({ queryKey: ['installment_labels', householdId] })
+      queryClient.invalidateQueries({ queryKey: ['pending_plans', householdId] })
     },
   })
 }

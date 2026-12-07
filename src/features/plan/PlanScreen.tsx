@@ -11,6 +11,7 @@ import { formatBaht } from '@/lib/format'
 import { cycleBill, cycleOf, periodCharge, periodDate } from '@/lib/finance/billingCycle'
 import { monthlyEquivalent, nextOccurrence } from '@/lib/finance/recurrence'
 import { useInstallmentPayments, useInstallments, usePostedPeriods } from '@/lib/installments'
+import { outstandingPendingPlans, usePendingPlans } from '@/lib/pendingPlans'
 import { ALL_TIME, dayMonthLabel, monthLabel } from '@/lib/month'
 import { useRecurringRules, useUpdateRecurringRule, type RecurringRule } from '@/lib/recurring'
 import { useTransactions } from '@/lib/transactions'
@@ -353,6 +354,8 @@ export function PlanScreen() {
   const activeRules = (rules ?? []).filter((r) => r.active)
   const fixedCosts = activeRules.filter((r) => r.kind === 'expense' && !r.from_card_id).reduce((s, r) => s + monthlyEquivalent(r), 0)
   const runningPlans = (installments ?? []).filter((i) => i.status === 'active').length
+  const { data: pendingRows } = usePendingPlans(householdId)
+  const plansToMake = outstandingPendingPlans(pendingRows ?? [], installments ?? []).length
   const debtSummary = debt.list.length
     ? `${formatBaht(debt.list.reduce((s, d) => s + d.outstanding, 0))} owed · debt-free after ${monthLabel(debt.months.at(-1)!.month)}`
     : 'No debt'
@@ -402,7 +405,7 @@ export function PlanScreen() {
         <Fold title="Recurring" summary={`${activeRules.length} active · ${formatBaht(fixedCosts)}/mo fixed`}>
           <RecurringTab />
         </Fold>
-        <Fold title="Installment plans" summary={`${runningPlans} running`}>
+        <Fold title="Installment plans" summary={`${runningPlans} running${plansToMake ? ` · ${plansToMake} to make` : ''}`}>
           <InstallmentsScreen />
         </Fold>
       </div>

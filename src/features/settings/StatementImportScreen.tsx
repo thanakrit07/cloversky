@@ -15,6 +15,7 @@ import { formatBaht } from '@/lib/format'
 import { useHousehold } from '@/lib/HouseholdContext'
 import type { EntryPrefill } from '@/lib/entryPrefill'
 import { useInstallments } from '@/lib/installments'
+import { savePendingPlans } from '@/lib/pendingPlans'
 import { InstallmentSheet } from '@/features/installments/InstallmentSheet'
 import { planByName, planStartFor, plansFor, withoutPeriodMarker, type PlanRef } from '@/lib/statements/stage'
 import {
@@ -371,14 +372,35 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
         whoOf,
       })
       await recordStatementFiles(householdId, self.id, fileMeta)
+      // Installment lines still without a plan were not imported; keep them,
+      // with the plan form's values, to make the plan later (0041).
+      const waitingPlans = rows!.filter((r) => r.needsPlan && r.installment)
+      await savePendingPlans(
+        householdId,
+        waitingPlans.map((r) => ({
+          source_key: r.sourceKey,
+          description: r.description,
+          statement_date: r.postedDate ?? r.date,
+          amount: Math.round((r.amount + (r.periodInterest ?? 0)) * 100) / 100,
+          period_no: r.installment!.k,
+          total_periods: r.installment!.total,
+          account_id: r.fromAccountId,
+          card_id: r.fromCardId,
+          prefill: prefillFromLine(r),
+        })),
+      )
       // Only where a plan already stands in for the expense: a tick left in an older draft is not enough.
       const removable = new Set((supersededFound ?? []).filter((f) => hasPlanNear(f.orphan, plans)).flatMap((f) => f.candidates.map((c) => c.id)))
       await removeSuperseded([...supersede].filter((id) => removable.has(id)))
       await queryClient.invalidateQueries({ queryKey: ['transactions', householdId] })
       await queryClient.invalidateQueries({ queryKey: ['statement_files', householdId] })
       await queryClient.invalidateQueries({ queryKey: ['category_hints', householdId] })
+      await queryClient.invalidateQueries({ queryKey: ['pending_plans', householdId] })
       clearDraft()
-      toast.success(`Imported ${result.inserted}, confirmed ${result.matched} matches`)
+      toast.success(
+        `Imported ${result.inserted}, confirmed ${result.matched} matches` +
+          (waitingPlans.length ? ` · ${waitingPlans.length} ${waitingPlans.length === 1 ? 'plan' : 'plans'} to make, in Installment plans` : ''),
+      )
       onClose()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Import failed')
