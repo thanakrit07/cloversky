@@ -55,6 +55,8 @@ interface Draft {
   accepted: number[]
   categoryOverride: [number, string][]
   whoOverride: [number, string][]
+  /** Names typed for lines, by line. */
+  names?: [number, string][]
   warnings?: StatementWarning[]
   files?: NewStatementFile[]
   orphans?: OrphanConversion[]
@@ -104,6 +106,7 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
   const [accepted, setAccepted] = useState<Set<number>>(new Set(draft?.accepted))
   const [categoryOverride, setCategoryOverride] = useState<Map<number, string>>(new Map(draft?.categoryOverride))
   const [whoOverride, setWhoOverride] = useState<Map<number, string>>(new Map(draft?.whoOverride))
+  const [names, setNames] = useState<Map<number, string>>(new Map(draft?.names))
   // Lines the reader could not read, and rows it could not place: shown, never dropped quietly.
   const [warnings, setWarnings] = useState<StatementWarning[]>(draft?.warnings ?? [])
   // The files this review was built from, recorded when Apply succeeds.
@@ -115,13 +118,13 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     if (!csvRows) return
-    const next: Draft = { csvRows, accepted: [...accepted], categoryOverride: [...categoryOverride], whoOverride: [...whoOverride], warnings, files: fileMeta, orphans, supersede: [...supersede] }
+    const next: Draft = { csvRows, accepted: [...accepted], categoryOverride: [...categoryOverride], whoOverride: [...whoOverride], names: [...names], warnings, files: fileMeta, orphans, supersede: [...supersede] }
     try {
       sessionStorage.setItem(DRAFT_KEY, JSON.stringify(next))
     } catch {
       // storage full or blocked: the screen still works, it just won't survive a reload
     }
-  }, [csvRows, accepted, categoryOverride, whoOverride, warnings, fileMeta, orphans, supersede])
+  }, [csvRows, accepted, categoryOverride, whoOverride, names, warnings, fileMeta, orphans, supersede])
   const [applying, setApplying] = useState(false)
   const [confirmStartOver, setConfirmStartOver] = useState(false)
   // The installment plan being made from this review, and the expense it replaces.
@@ -294,8 +297,19 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
   const actionable = (r: StatementRow) => r.status !== 'error' && r.status !== 'imported'
   const effective = (r: StatementRow): StatementRow => {
     const categoryId = categoryOverride.get(r.line)
-    return categoryId ? { ...r, categoryId } : r
+    const name = names.get(r.line)
+    return { ...r, ...(categoryId ? { categoryId } : {}), ...(name ? { name } : {}) }
   }
+  // A name goes on a row the import adds; a line matched to a row already in
+  // the ledger keeps that row's own name.
+  const nameable = (r: StatementRow) => actionable(r) && !r.matchId && !r.needsPlan
+  const setName = (line: number, name: string) =>
+    setNames((prev) => {
+      const next = new Map(prev)
+      if (name.trim()) next.set(line, name)
+      else next.delete(line)
+      return next
+    })
   const toApply = rows.filter((r) => actionable(r) && accepted.has(r.line)).map(effective)
 
   function update(lines: number[], accept: boolean) {
@@ -591,6 +605,8 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
           whoOf={whoOf}
           onWho={(lines, who) => setWhoOverride((prev) => new Map([...prev, ...lines.map((l) => [l, who] as const)]))}
           onCategory={setCategory}
+          nameable={nameable}
+          onName={setName}
           unknownName={unknownName}
           onAsk={(name) => setAsking([name])}
           onPlan={onPlan}
@@ -616,6 +632,8 @@ export function StatementImportScreen({ onClose }: { onClose: () => void }) {
           accepted={accepted}
           onAccept={update}
           onCategory={(line, categoryId) => setCategory([line], categoryId)}
+          nameable={nameable}
+          onName={setName}
           whoOf={whoOf}
           onWho={(line, who) => setWhoOverride((prev) => new Map(prev).set(line, who))}
           members={members}

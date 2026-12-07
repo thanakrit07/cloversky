@@ -247,3 +247,23 @@ describe('review screen helpers', () => {
     ])
   })
 })
+
+describe('statementInsertRows', () => {
+  it('saves a typed name as the Name, keeping the statement text and its key', async () => {
+    const { statementInsertRows } = await import('./statementImport')
+    const [line] = buildStatementRows([row({ Description: 'DEMO.COM/BILL' })], ctx())
+    const opts = { categoryKindOf: () => 'expense' as const, whoOf: () => 'member-1' }
+    const [named] = statementInsertRows('hh-1', [{ ...line, name: '  Cloud storage ' }], opts)
+    const [plain] = statementInsertRows('hh-1', [line], opts)
+    expect(named).toMatchObject({ note: 'Cloud storage', description: 'DEMO.COM/BILL' })
+    expect(plain.note).toBeNull()
+    // The key the next import checks against does not move with the name.
+    expect(named.source_key).toBe(plain.source_key)
+  })
+
+  it('adds nothing for a line matched to a row already in the ledger', async () => {
+    const { statementInsertRows } = await import('./statementImport')
+    const [line] = buildStatementRows([row()], ctx())
+    expect(statementInsertRows('hh-1', [{ ...line, matchId: 'tx-1', name: 'Coffee' }], { categoryKindOf: () => 'expense', whoOf: () => 'member-1' })).toEqual([])
+  })
+})

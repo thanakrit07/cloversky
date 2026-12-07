@@ -4,6 +4,7 @@ import { CategoryPickerPanel } from '@/components/CategoryPickerPanel'
 import { SwipeDecideRow } from '@/components/SwipeDecideRow'
 import { Button } from '@/components/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import type { Category } from '@/lib/categories'
 import { formatBaht } from '@/lib/format'
@@ -16,6 +17,9 @@ interface Props {
   accepted: Set<number>
   onAccept: (lines: number[], accept: boolean) => void
   onCategory: (line: number, categoryId: string) => void
+  /** Lines that can take a name: rows the import adds. */
+  nameable: (r: StatementRow) => boolean
+  onName: (line: number, name: string) => void
   whoOf: (r: StatementRow) => string
   onWho: (line: number, who: string) => void
   members: { id: string; display_name: string }[]
@@ -280,7 +284,7 @@ function DayList({
               <SwipeDecideRow key={r.line} disabled={!actionable(r)} onAccept={() => onAccept([r.line], true)} onSkip={() => onAccept([r.line], false)} className="border-b">
                 <div className={cn('flex items-center gap-3 px-4 py-2.5', accepted.has(r.line) && actionable(r) && 'bg-primary/5')}>
                   <button type="button" className="min-w-0 flex-1 text-left" disabled={!actionable(r)} onClick={() => onEdit(r.line)}>
-                    <div className="truncate text-sm">{r.description}</div>
+                    <div className="truncate text-sm">{r.name || r.description}</div>
                     <div className="truncate text-xs text-muted-foreground">
                       {instrumentText(r)} · {r.kind === 'transfer' ? 'Transfer' : categoryText(r.categoryId)}
                     </div>
@@ -319,7 +323,7 @@ function WhoChips({ r, members, whoOf, onWho }: Pick<Props, 'members' | 'whoOf' 
   )
 }
 
-function EditDrawer({ row, isAccepted, onClose, onAccept, onCategory, categories, members, whoOf, onWho, unknownName, onAsk, categoryText, instrumentText }: Props & Helpers & { row: StatementRow | null; isAccepted: boolean; onClose: () => void }) {
+function EditDrawer({ row, isAccepted, onClose, onAccept, onCategory, nameable, onName, categories, members, whoOf, onWho, unknownName, onAsk, categoryText, instrumentText }: Props & Helpers & { row: StatementRow | null; isAccepted: boolean; onClose: () => void }) {
   const name = row ? unknownName(row) : null
   return (
     <Drawer open={row != null} onOpenChange={(open) => !open && onClose()}>
@@ -333,6 +337,7 @@ function EditDrawer({ row, isAccepted, onClose, onAccept, onCategory, categories
               </DrawerDescription>
             </DrawerHeader>
             <div className="space-y-4 px-4">
+              {nameable(row) && <LineName row={row} onName={onName} />}
               {name && (
                 <Button variant="outline" className="w-full" onClick={() => { onClose(); onAsk(name) }}>
                   Who is {name}?
@@ -368,6 +373,19 @@ function EditDrawer({ row, isAccepted, onClose, onAccept, onCategory, categories
   )
 }
 
+// The name the row is saved under; blank keeps the statement's text. Imports
+// are matched on the statement text, so a name never makes one import twice.
+function LineName({ row, onName }: { row: StatementRow; onName: (line: number, name: string) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={`line-name-${row.line}`} className="text-xs text-muted-foreground">
+        Name
+      </label>
+      <Input id={`line-name-${row.line}`} value={row.name ?? ''} placeholder={row.description} onChange={(e) => onName(row.line, e.target.value)} />
+    </div>
+  )
+}
+
 function OneAtATime({
   queue,
   onDone,
@@ -375,6 +393,8 @@ function OneAtATime({
   accepted,
   onAccept,
   onCategory,
+  nameable,
+  onName,
   categories,
   members,
   whoOf,
@@ -440,6 +460,7 @@ function OneAtATime({
           <p className="font-medium break-words">{r.description}</p>
         </div>
         <Amount r={r} className="block text-3xl font-semibold" />
+        {nameable(r) && <LineName row={r} onName={onName} />}
 
         {r.needsPlan && r.installment ? (
           <div className="space-y-2 rounded-md bg-warning p-3 text-sm text-warning-foreground">

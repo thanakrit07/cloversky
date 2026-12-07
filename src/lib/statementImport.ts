@@ -25,6 +25,13 @@ export interface StatementRow {
   amount: number
   /** The statement's own text for the line, kept in `description` (ADR-0020); `note` stays the household's. */
   description: string
+  /**
+   * What the household calls the line, typed in review: written as the row's
+   * Name (`note`). The statement text stays in `description`, and the row's
+   * source_key comes from that text, so naming a line never makes a second
+   * import of the same file add it again.
+   */
+  name?: string
   categoryId: string | null
   fromAccountId: string | null
   fromCardId: string | null
@@ -262,17 +269,22 @@ export interface ApplyContext {
   whoOf: (row: StatementRow) => string
 }
 
-/** Accepted new rows are inserted (ON CONFLICT DO NOTHING); confirmed matches update the hand-entered row. */
-export async function applyStatementRows(
+/**
+ * The transactions an import adds: every accepted line not matched to a row
+ * already in the ledger. The line's name, when one was typed, is the row's
+ * Name; the statement text stays in `description`, and `source_key` comes
+ * from the statement, so a name never lets the same file import twice.
+ */
+export function statementInsertRows(
   householdId: string,
   rows: StatementRow[],
-  { categoryKindOf, instrumentOwnerOf, memberIds, whoOf }: ApplyContext,
-): Promise<{ inserted: number; matched: number }> {
+  { categoryKindOf, whoOf }: Pick<ApplyContext, 'categoryKindOf' | 'whoOf'>,
+) {
   const ownerOf = (r: StatementRow) => {
     const who = whoOf(r)
     return who === SHARED ? null : who
   }
-  const inserts = rows
+  return rows
     .filter((r) => !r.matchId)
     .map((r) => ({
       household_id: householdId,
@@ -288,10 +300,23 @@ export async function applyStatementRows(
       to_account_id: r.toAccountId,
       to_card_id: r.toCardId,
       description: r.description,
-      note: null,
+      note: r.name?.trim() || null,
       source: 'import' as const,
       source_key: r.sourceKey,
     }))
+}
+
+/** Accepted new rows are inserted (ON CONFLICT DO NOTHING); confirmed matches update the hand-entered row. */
+export async function applyStatementRows(
+  householdId: string,
+  rows: StatementRow[],
+  { categoryKindOf, instrumentOwnerOf, memberIds, whoOf }: ApplyContext,
+): Promise<{ inserted: number; matched: number }> {
+  const ownerOf = (r: StatementRow) => {
+    const who = whoOf(r)
+    return who === SHARED ? null : who
+  }
+  const inserts = statementInsertRows(householdId, rows, { categoryKindOf, whoOf })
   if (inserts.length) {
     const { data, error } = await supabase
       .from('transactions')

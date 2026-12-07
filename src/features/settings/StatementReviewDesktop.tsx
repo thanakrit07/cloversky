@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowRightLeft, Check, CircleHelp, CopyCheck, FileWarnin
 import { CategoryOptions } from '@/components/CategoryOptions'
 import { CategoryPickerPanel } from '@/components/CategoryPickerPanel'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { Category } from '@/lib/categories'
 import { CategoryIcon } from '@/lib/categoryIcons'
@@ -27,6 +28,9 @@ interface Props {
   whoOf: (r: StatementRow) => string
   onWho: (lines: number[], who: string) => void
   onCategory: (lines: number[], categoryId: string) => void
+  /** Lines that can take a name: rows the import adds. */
+  nameable: (r: StatementRow) => boolean
+  onName: (line: number, name: string) => void
   // The counterparty when the household hasn't said who it is yet.
   unknownName: (r: StatementRow) => string | null
   onAsk: (name: string) => void
@@ -336,7 +340,7 @@ function Line({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className={cn('truncate text-sm', !actionable(r) && 'text-muted-foreground')}>
-              {r.convertedFrom ? r.convertedFrom.text : r.description}
+              {r.convertedFrom ? r.convertedFrom.text : r.name || r.description}
             </span>
             {chip && CHIP[group] && (
               <span className={cn('shrink-0 rounded px-1.5 py-px text-[10px] font-medium', CHIP[group])}>{GROUPS.find((g) => g.key === group)!.label}</span>
@@ -379,7 +383,7 @@ function WhoChips({ members, withShared, value, onPick }: { members: HouseholdMe
 }
 
 function OneLine({ r, props }: { r: StatementRow; props: Props }) {
-  const { accepted, onAccept, actionable, editable, instrumentName, categories, members, whoOf, onWho, onCategory, unknownName, onAsk, onPlan, showFile } = props
+  const { accepted, onAccept, actionable, editable, instrumentName, categories, members, whoOf, onWho, onCategory, nameable, onName, unknownName, onAsk, onPlan, showFile } = props
   const isAccepted = accepted.has(r.line)
   const asked = unknownName(r)
   return (
@@ -391,6 +395,17 @@ function OneLine({ r, props }: { r: StatementRow; props: Props }) {
         <h2 className="mt-1 text-lg leading-snug font-semibold text-pretty break-words">{r.description}</h2>
         <p className={cn('mt-2 text-3xl font-semibold tracking-[-0.02em] tabular-nums', amountTone(r))}>{signed(r)}</p>
       </div>
+
+      {/* Saved as the row's Name. Imports are matched on the statement text above,
+          so a name never makes the same file import twice. */}
+      {nameable(r) && (
+        <div className="space-y-2">
+          <label htmlFor={`line-name-${r.line}`} className="text-xs font-medium text-muted-foreground">
+            Name
+          </label>
+          <Input id={`line-name-${r.line}`} value={r.name ?? ''} placeholder={r.description} onChange={(e) => onName(r.line, e.target.value)} />
+        </div>
+      )}
 
       {r.needsPlan && r.installment ? (
         <div className="space-y-2 rounded-md bg-warning p-3 text-warning-foreground">
